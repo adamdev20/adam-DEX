@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLibrary } from '../context/LibraryContext';
-import { cleanSlug, getChapterPages, getMangaDetail } from '../lib/mangaApi';
+import { cleanSlug, getChapterPages, getMangaDetail, proxyImageUrl } from '../lib/mangaApi';
 
 function PageImage({ src, pageNumber }) {
   const [failed, setFailed] = useState(false);
@@ -28,10 +28,9 @@ function PageImage({ src, pageNumber }) {
   return (
     <img
       key={retryKey}
-      src={src}
+      src={proxyImageUrl(src)}
       alt={`Page ${pageNumber}`}
       loading={pageNumber <= 3 ? 'eager' : 'lazy'}
-      referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       className="w-full h-auto block select-none"
     />

@@ -8,6 +8,7 @@ import {
   getMangaByGenre,
   getMangaList,
   isMangaApiConfigured,
+  proxyImageUrl,
   searchManga,
 } from '../lib/mangaApi';
 
@@ -138,9 +139,8 @@ export default function HomePage({ searchQuery, onNavigate, lang }) {
                   >
                     {item.manga_thumb && (
                       <img
-                        src={item.manga_thumb}
+                        src={proxyImageUrl(item.manga_thumb)}
                         alt={item.manga_title}
-                        referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                       />
                     )}

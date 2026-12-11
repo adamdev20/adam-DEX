@@ -1,10 +1,10 @@
 import React from 'react';
-import { cleanSlug } from '../lib/mangaApi';
+import { cleanSlug, proxyImageUrl } from '../lib/mangaApi';
 
 export default function MangaCard({ item, onNavigate, badgeText }) {
   const slug = cleanSlug(item.endpoint || item.manga_slug || item.slug);
   const title = item.title || item.manga_title || 'Untitled';
-  const thumb = item.thumb || item.manga_thumb || '';
+  const thumb = proxyImageUrl(item.thumb || item.manga_thumb || '');
   const type = (item.type || item.manga_type || 'Manga').toUpperCase();
   const latestChapter = item.chapter || item.newest_chapter || badgeText || '';
 
@@ -23,7 +23,6 @@ export default function MangaCard({ item, onNavigate, badgeText }) {
             src={thumb}
             alt={title}
             loading="lazy"
-            referrerPolicy="no-referrer"
             className="w-full h-full object-cover"
           />
         ) : (

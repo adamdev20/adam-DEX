@@ -68,7 +68,7 @@ export default function AuthModal() {
 
         {!isSupabaseConfigured ? (
           <div className="p-3 border border-[#111111] bg-[#FFE600] font-mono text-xs">
-            Supabase belum dikonfigurasi. Isi VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY di file .env terlebih dahulu.
+            Supabase belum dikonfigurasi. Isi VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY di Cloudflare Build Variables lalu redeploy.
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">

@@ -1,11 +1,12 @@
 /**
- * Adapter MangaDex Official Public API dengan filter bahasa ketat (ID / EN)
+ * MangaDex Client Adapter via Same-Origin Cloudflare Edge Proxy (/api/md)
+ * Menghindari error 403 CORS / Origin block dari browser.
  */
 
-const MD_BASE = 'https://api.mangadex.org';
+const MD_PROXY_BASE = '/api/md';
 const UPLOADS_BASE = 'https://uploads.mangadex.org';
 
-export const API_BASE_URL = MD_BASE;
+export const API_BASE_URL = MD_PROXY_BASE;
 export const isMangaApiConfigured = true;
 
 const cache = new Map();
@@ -15,8 +16,18 @@ export function cleanSlug(raw = '') {
   return String(raw).replace(/^\/+|\/+$/g, '');
 }
 
+export function proxyImageUrl(rawUrl = '') {
+  if (!rawUrl) return '';
+  if (rawUrl.startsWith('/api/img')) return rawUrl;
+  // Di production (Cloudflare Worker), proxy gambar agar bebas hotlink block
+  if (import.meta.env.PROD && rawUrl.startsWith('https://')) {
+    return `/api/img?url=${encodeURIComponent(rawUrl)}`;
+  }
+  return rawUrl;
+}
+
 async function fetchMd(path, paramsObj = null) {
-  const url = new URL(`${MD_BASE}${path}`);
+  const url = new URL(`${MD_PROXY_BASE}${path}`, window.location.origin);
   if (paramsObj) {
     for (const [key, val] of Object.entries(paramsObj)) {
       if (Array.isArray(val)) {
@@ -60,7 +71,8 @@ function extractCoverUrl(manga) {
   const rels = Array.isArray(manga?.relationships) ? manga.relationships : [];
   const coverRel = rels.find((r) => r.type === 'cover_art');
   const fileName = coverRel?.attributes?.fileName;
-  return fileName ? `${UPLOADS_BASE}/covers/${manga.id}/${fileName}.512.jpg` : '';
+  if (!fileName) return '';
+  return proxyImageUrl(`${UPLOADS_BASE}/covers/${manga.id}/${fileName}.512.jpg`);
 }
 
 function mapOriginalLangToType(lang) {
@@ -232,7 +244,7 @@ export async function getChapterPages(chapterId) {
       : 'data-saver';
 
   const pages = files.map((file, idx) => ({
-    chapter_image_link: `${baseUrl}/${folder}/${hash}/${file}`,
+    chapter_image_link: proxyImageUrl(`${baseUrl}/${folder}/${hash}/${file}`),
     image_number: idx + 1,
   }));
 

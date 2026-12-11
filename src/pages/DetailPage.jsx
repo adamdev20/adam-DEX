@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLibrary } from '../context/LibraryContext';
-import { cleanSlug, getMangaDetail } from '../lib/mangaApi';
+import { cleanSlug, getMangaDetail, proxyImageUrl } from '../lib/mangaApi';
 
 const STATUS_OPTIONS = [
   { value: 'reading', label: 'Reading' },
@@ -145,9 +145,8 @@ export default function DetailPage({ slug, onNavigate, lang, onLangChange }) {
             <div className="aspect-[2/3] w-full bg-[#EAE6DF] border-b-[1.5px] border-[#111111]">
               {detail.thumb && (
                 <img
-                  src={detail.thumb}
+                  src={proxyImageUrl(detail.thumb)}
                   alt={detail.title}
-                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
                 />
               )}
