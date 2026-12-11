@@ -10,7 +10,8 @@ export function AuthProvider({ children }) {
   const [loadingAuth, setLoadingAuth] = useState(true);
   const [authModalOpen, setAuthModalOpen] = useState(false);
 
-  const isAdmin = profile?.role === 'admin';
+  const isSuperAdmin = profile?.role === 'super_admin';
+  const isStaff = profile?.role === 'super_admin' || profile?.role === 'admin';
 
   const fetchOrCreateProfile = useCallback(async (authUser) => {
     if (!supabase || !authUser) {
@@ -209,7 +210,8 @@ export function AuthProvider({ children }) {
       value={{
         user,
         profile,
-        isAdmin,
+        isSuperAdmin,
+        isStaff,
         loadingAuth,
         authModalOpen,
         setAuthModalOpen,

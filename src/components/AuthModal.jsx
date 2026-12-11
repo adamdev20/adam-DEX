@@ -35,33 +35,33 @@ export default function AuthModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
       onClick={() => setAuthModalOpen(false)}
     >
       <div
-        className="w-full max-w-md bg-[#121216] border border-white/15 rounded-xl p-5 sm:p-7 shadow-2xl"
+        className="w-full max-w-md bg-[#111114] border border-white/[0.08] rounded-2xl p-6 sm:p-7 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-white/10 pb-4 mb-5">
+        <div className="flex items-center justify-between pb-4 mb-5 border-b border-white/[0.06]">
           <div>
             <h2 className="font-sans text-lg font-bold text-white">
-              {mode === 'login' ? 'Masuk ke adamDEX' : 'Daftar Akun adamDEX'}
+              {mode === 'login' ? 'Masuk ke adamDEX' : 'Buat Akun adamDEX'}
             </h2>
             <p className="font-sans text-xs text-[#8E8E98] mt-0.5">
-              Sinkronisasi library & riwayat baca antar perangkat
+              Sinkronisasi library, komentar & progres baca
             </p>
           </div>
           <button
             type="button"
             onClick={() => setAuthModalOpen(false)}
-            className="font-mono text-xs px-2.5 py-1 rounded-md border border-white/15 text-[#8E8E98] hover:text-white hover:border-white/30"
+            className="font-mono text-xs px-2.5 py-1 rounded-lg bg-white/[0.06] text-[#8E8E98] hover:text-white"
           >
             ✕
           </button>
         </div>
 
         {!isSupabaseConfigured ? (
-          <div className="p-3.5 rounded-lg border border-amber-500/30 bg-amber-500/10 font-mono text-xs text-amber-200">
+          <div className="p-3.5 rounded-xl bg-amber-500/10 font-mono text-xs text-amber-200">
             Supabase belum dikonfigurasi. Isi VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY di Cloudflare Build Variables lalu redeploy.
           </div>
         ) : (
@@ -78,7 +78,7 @@ export default function AuthModal() {
                   onChange={(e) => setUsername(e.target.value.toLowerCase())}
                   placeholder="adam"
                   pattern="[a-z0-9_]{3,20}"
-                  className="w-full bg-[#0A0A0B] border border-white/15 focus:border-white/40 rounded-lg px-3.5 py-2 font-mono text-sm text-white focus:outline-none"
+                  className="w-full bg-[#09090B] rounded-xl px-3.5 py-2.5 font-mono text-sm text-white focus:outline-none focus:ring-1 focus:ring-white/30"
                 />
                 <span className="font-sans text-[11px] text-[#6E6E78] mt-1 block">
                   3–20 karakter: huruf kecil, angka, atau underscore.
@@ -96,7 +96,7 @@ export default function AuthModal() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="nama@domain.com"
-                className="w-full bg-[#0A0A0B] border border-white/15 focus:border-white/40 rounded-lg px-3.5 py-2 font-sans text-sm text-white focus:outline-none"
+                className="w-full bg-[#09090B] rounded-xl px-3.5 py-2.5 font-sans text-sm text-white focus:outline-none focus:ring-1 focus:ring-white/30"
               />
             </div>
 
@@ -111,12 +111,12 @@ export default function AuthModal() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Minimal 6 karakter"
-                className="w-full bg-[#0A0A0B] border border-white/15 focus:border-white/40 rounded-lg px-3.5 py-2 font-sans text-sm text-white focus:outline-none"
+                className="w-full bg-[#09090B] rounded-xl px-3.5 py-2.5 font-sans text-sm text-white focus:outline-none focus:ring-1 focus:ring-white/30"
               />
             </div>
 
             {errorMsg && (
-              <div className="p-3 rounded-lg border border-red-500/30 bg-red-500/10 font-sans text-xs text-red-200">
+              <div className="p-3 rounded-xl bg-red-500/10 font-sans text-xs text-red-200">
                 {errorMsg}
               </div>
             )}
@@ -124,7 +124,7 @@ export default function AuthModal() {
             <button
               type="submit"
               disabled={submitting}
-              className="w-full py-2.5 rounded-lg bg-white text-[#0A0A0B] hover:bg-white/90 font-sans text-xs font-semibold transition-colors disabled:opacity-50"
+              className="w-full py-2.5 rounded-xl bg-white text-[#09090B] hover:bg-white/90 font-sans text-xs font-semibold transition-colors disabled:opacity-50"
             >
               {submitting
                 ? 'Memproses...'
@@ -135,7 +135,7 @@ export default function AuthModal() {
           </form>
         )}
 
-        <div className="mt-5 pt-4 border-t border-white/10 flex items-center justify-between font-sans text-xs">
+        <div className="mt-5 pt-4 border-t border-white/[0.06] flex items-center justify-between font-sans text-xs">
           <span className="text-[#8E8E98]">
             {mode === 'login' ? 'Belum punya akun?' : 'Sudah punya akun?'}
           </span>

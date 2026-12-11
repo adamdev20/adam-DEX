@@ -1,5 +1,5 @@
 const MD_API_ORIGIN = 'https://api.mangadex.org';
-const USER_AGENT = 'adamDEX/1.6 (https://reader.adamsnyder.my.id)';
+const USER_AGENT = 'adamDEX/2.0 (https://reader.adamsnyder.my.id)';
 
 function isAllowedImageHost(hostname) {
   return (
@@ -93,7 +93,12 @@ export default {
       }
     }
 
-    // 3. Static Frontend Assets (Vite dist/)
-    return env.ASSETS.fetch(request);
+    // 3. Static Frontend Assets & Clean History SPA Fallback
+    const assetResponse = await env.ASSETS.fetch(request);
+    if (assetResponse.status === 404 && !url.pathname.includes('.')) {
+      const indexUrl = new URL('/index.html', url.origin);
+      return env.ASSETS.fetch(new Request(indexUrl, request));
+    }
+    return assetResponse;
   },
 };

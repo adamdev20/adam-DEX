@@ -7,8 +7,8 @@ const LibraryContext = createContext(null);
 
 const LOCAL_BOOKMARKS_KEY = 'adamdex_guest_bookmarks_v1';
 const LOCAL_HISTORY_KEY = 'adamdex_guest_history_v1';
-const LOCAL_PREFS_KEY = 'adamdex_prefs_v1';
-const GUEST_BOOKMARK_LIMIT = 15;
+const LOCAL_PREFS_KEY = 'adamdex_prefs_v2';
+const GUEST_BOOKMARK_LIMIT = 20;
 
 function readLocalJson(key, fallback) {
   try {
@@ -20,7 +20,7 @@ function readLocalJson(key, fallback) {
 }
 
 export function LibraryProvider({ children }) {
-  const { user, isAdmin, refreshProfile } = useAuth();
+  const { user, isStaff, refreshProfile } = useAuth();
 
   const [bookmarks, setBookmarks] = useState([]);
   const [historyMap, setHistoryMap] = useState({});
@@ -33,6 +33,7 @@ export function LibraryProvider({ children }) {
     readLocalJson(LOCAL_PREFS_KEY, {
       reader_width: '800px',
       reader_theme: 'dark',
+      reader_mode: 'strip',
       data_saver: false,
       preload_all: false,
     })
@@ -97,6 +98,7 @@ export function LibraryProvider({ children }) {
         manga_thumb: h.manga_thumb || '',
         last_chapter_endpoint: cleanSlug(h.last_chapter_endpoint),
         last_chapter_title: h.last_chapter_title,
+        last_page_number: h.last_page_number || 1,
         scroll_percent: h.scroll_percent || 0,
         read_chapters: h.read_chapters || [],
         updated_at: h.updated_at || new Date().toISOString(),
@@ -119,6 +121,7 @@ export function LibraryProvider({ children }) {
         ...readLocalJson(LOCAL_PREFS_KEY, {
           reader_width: '800px',
           reader_theme: 'dark',
+          reader_mode: 'strip',
           data_saver: false,
           preload_all: false,
         }),
@@ -190,7 +193,7 @@ export function LibraryProvider({ children }) {
       const exists = current.some((b) => cleanSlug(b.manga_slug) === slug);
       if (!exists && current.length >= GUEST_BOOKMARK_LIMIT) {
         throw new Error(
-          `Batas Guest maksimal ${GUEST_BOOKMARK_LIMIT} bookmark. Login gratis untuk simpan tanpa batas & sync antar perangkat.`
+          `Batas Guest maksimal ${GUEST_BOOKMARK_LIMIT} bookmark. Login gratis untuk simpan tanpa batas & sync cloud.`
         );
       }
       const filtered = current.filter((b) => cleanSlug(b.manga_slug) !== slug);
@@ -259,6 +262,7 @@ export function LibraryProvider({ children }) {
       mangaThumb,
       chapterEndpoint,
       chapterTitle,
+      pageNumber = 1,
       scrollPercent = 0,
     }) => {
       const slug = cleanSlug(mangaSlug);
@@ -279,6 +283,7 @@ export function LibraryProvider({ children }) {
         manga_thumb: mangaThumb || prevRecord?.manga_thumb || '',
         last_chapter_endpoint: ep,
         last_chapter_title: chapterTitle || prevRecord?.last_chapter_title || ep,
+        last_page_number: Math.max(1, Math.round(pageNumber || 1)),
         scroll_percent: Math.max(0, Math.min(100, Math.round(scrollPercent))),
         read_chapters: mergedChapters,
         updated_at: new Date().toISOString(),
@@ -340,9 +345,56 @@ export function LibraryProvider({ children }) {
     }
   };
 
-  // --- ADMIN ACTIONS ---
+  // Export & Import JSON Backup
+  const exportLibraryJson = () => {
+    const payload = {
+      app: 'adamDEX',
+      version: '2.0',
+      exported_at: new Date().toISOString(),
+      bookmarks,
+      history: Object.values(historyMap),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `adamdex-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const importLibraryJson = async (file) => {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    const importedBookmarks = Array.isArray(parsed?.bookmarks) ? parsed.bookmarks : [];
+    const importedHistory = Array.isArray(parsed?.history) ? parsed.history : [];
+
+    for (const bm of importedBookmarks.slice(0, 100)) {
+      if (bm.manga_slug && bm.manga_title) {
+        await saveBookmark(bm, bm.status || 'reading').catch(() => {});
+      }
+    }
+
+    for (const h of importedHistory.slice(0, 100)) {
+      if (h.manga_slug && h.last_chapter_endpoint) {
+        await updateReadingProgress({
+          mangaSlug: h.manga_slug,
+          mangaTitle: h.manga_title,
+          mangaThumb: h.manga_thumb,
+          chapterEndpoint: h.last_chapter_endpoint,
+          chapterTitle: h.last_chapter_title,
+          pageNumber: h.last_page_number || 1,
+          scrollPercent: h.scroll_percent || 0,
+        }).catch(() => {});
+      }
+    }
+  };
+
+  // --- STAFF ACTIONS (SUPER ADMIN & ADMIN) ---
   const saveAnnouncement = async ({ text, active }) => {
-    if (!supabase || !isAdmin) throw new Error('Akses khusus admin.');
+    if (!supabase || !isStaff) throw new Error('Akses khusus Staff/Admin.');
     const payload = {
       id: 1,
       announcement_text: text.trim(),
@@ -362,7 +414,7 @@ export function LibraryProvider({ children }) {
   };
 
   const pinFeaturedManga = async ({ slug, title, thumb, type, note = '' }) => {
-    if (!supabase || !isAdmin) throw new Error('Akses khusus admin.');
+    if (!supabase || !isStaff) throw new Error('Akses khusus Staff/Admin.');
     const clean = cleanSlug(slug);
     const { error } = await supabase.from('featured_manga').upsert({
       manga_slug: clean,
@@ -377,7 +429,7 @@ export function LibraryProvider({ children }) {
   };
 
   const unpinFeaturedManga = async (rawSlug) => {
-    if (!supabase || !isAdmin) throw new Error('Akses khusus admin.');
+    if (!supabase || !isStaff) throw new Error('Akses khusus Staff/Admin.');
     const clean = cleanSlug(rawSlug);
     const { error } = await supabase
       .from('featured_manga')
@@ -410,6 +462,8 @@ export function LibraryProvider({ children }) {
         updateReadingProgress,
         markChapterCompleted,
         updatePreferences,
+        exportLibraryJson,
+        importLibraryJson,
         saveAnnouncement,
         pinFeaturedManga,
         unpinFeaturedManga,

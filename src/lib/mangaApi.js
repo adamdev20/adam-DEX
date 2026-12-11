@@ -162,7 +162,14 @@ function mapMangaCard(manga, lang = 'id') {
   };
 }
 
-export async function getMangaList(tab = 'latest', page = 1, lang = 'id') {
+export async function getMangaCatalog({
+  tab = 'latest',
+  genreId = '',
+  statusFilter = '',
+  sortBy = '',
+  page = 1,
+  lang = 'id',
+} = {}) {
   const limit = 20;
   const offset = (Math.max(1, page) - 1) * limit;
 
@@ -175,14 +182,32 @@ export async function getMangaList(tab = 'latest', page = 1, lang = 'id') {
     hasAvailableChapters: 'true',
   };
 
-  if (tab === 'popular') {
-    params['order[followedCount]'] = 'desc';
+  if (genreId) {
+    params['includedTags[]'] = [cleanSlug(genreId)];
+  }
+
+  if (statusFilter) {
+    params['status[]'] = [statusFilter];
+  }
+
+  if (tab === 'manga') {
+    params['originalLanguage[]'] = ['ja'];
   } else if (tab === 'manhwa') {
     params['originalLanguage[]'] = ['ko'];
-    params['order[followedCount]'] = 'desc';
   } else if (tab === 'manhua') {
     params['originalLanguage[]'] = ['zh', 'zh-hk'];
+  }
+
+  const effectiveSort =
+    sortBy ||
+    (tab === 'popular' || tab === 'manhwa' || tab === 'manhua' || genreId
+      ? 'popular'
+      : 'latest');
+
+  if (effectiveSort === 'popular') {
     params['order[followedCount]'] = 'desc';
+  } else if (effectiveSort === 'rating') {
+    params['order[rating]'] = 'desc';
   } else {
     params['order[latestUploadedChapter]'] = 'desc';
   }
@@ -197,7 +222,7 @@ export async function getMangaList(tab = 'latest', page = 1, lang = 'id') {
 export async function searchManga(query, lang = 'id') {
   const res = await fetchMd('/manga', {
     title: query.trim(),
-    limit: 24,
+    limit: 18,
     'includes[]': ['cover_art'],
     'contentRating[]': CONTENT_RATINGS,
     'order[relevance]': 'desc',
@@ -222,24 +247,18 @@ export async function getGenres() {
   return { list_genre: genres };
 }
 
-export async function getMangaByGenre(genreId, page = 1, lang = 'id') {
-  const limit = 20;
-  const offset = (Math.max(1, page) - 1) * limit;
+export async function checkMangaUpdates(mangaIds = [], lang = 'id') {
+  const ids = mangaIds.map(cleanSlug).filter(Boolean).slice(0, 20);
+  if (ids.length === 0) return [];
 
   const res = await fetchMd('/manga', {
-    'includedTags[]': [cleanSlug(genreId)],
-    limit,
-    offset,
+    'ids[]': ids,
+    limit: ids.length,
     'includes[]': ['cover_art'],
     'contentRating[]': CONTENT_RATINGS,
-    'availableTranslatedLanguage[]': [lang],
-    hasAvailableChapters: 'true',
-    'order[followedCount]': 'desc',
   });
-  const items = Array.isArray(res?.data)
-    ? res.data.map((m) => mapMangaCard(m, lang))
-    : [];
-  return { manga_list: items };
+
+  return Array.isArray(res?.data) ? res.data.map((m) => mapMangaCard(m, lang)) : [];
 }
 
 async function fetchAllFeedChapters(mangaId, lang) {

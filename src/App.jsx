@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import AuthModal from './components/AuthModal';
+import CommandSearchModal from './components/CommandSearchModal';
 import TopBar from './components/TopBar';
 import { AuthProvider } from './context/AuthContext';
 import { LibraryProvider } from './context/LibraryContext';
@@ -11,19 +12,21 @@ import LibraryPage from './pages/LibraryPage';
 import ProfilePage from './pages/ProfilePage';
 import ReadPage from './pages/ReadPage';
 
-function parseHashRoute(hashStr) {
-  const raw = (hashStr || '#/').replace(/^#/, '');
-  const [pathPart, queryPart] = raw.split('?');
-  const params = new URLSearchParams(queryPart || '');
+function getNormalizedRoute() {
+  // Backward compatibility jika ada link lama memakai #/...
+  if (window.location.hash && window.location.hash.startsWith('#/')) {
+    const clean = window.location.hash.slice(1);
+    window.history.replaceState(null, '', clean);
+  }
   return {
-    path: pathPart || '/',
-    params,
+    pathname: window.location.pathname || '/',
+    search: window.location.search || '',
   };
 }
 
 function RouterShell() {
-  const [hash, setHash] = useState(() => window.location.hash || '#/');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [route, setRoute] = useState(getNormalizedRoute);
+  const [searchModalOpen, setSearchModalOpen] = useState(false);
   const [lang, setLang] = useState(() => localStorage.getItem('adamdex_lang') || 'id');
 
   const handleLangChange = useCallback((nextLang) => {
@@ -32,26 +35,30 @@ function RouterShell() {
   }, []);
 
   useEffect(() => {
-    const onHashChange = () => {
-      setHash(window.location.hash || '#/');
+    const onPopState = () => {
+      setRoute(getNormalizedRoute());
     };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  const navigate = useCallback((targetHash) => {
-    window.location.hash = targetHash;
-    setHash(targetHash);
+  const navigate = useCallback((targetPath) => {
+    const normalized = targetPath.startsWith('#')
+      ? targetPath.slice(1)
+      : targetPath;
+    window.history.pushState(null, '', normalized);
+    setRoute(getNormalizedRoute());
     window.scrollTo({ top: 0 });
   }, []);
 
-  const { path, params } = parseHashRoute(hash);
-  const isReadMode = path.startsWith('/read/');
+  const { pathname, search } = route;
+  const params = new URLSearchParams(search);
+  const isReadMode = pathname.startsWith('/read/');
 
   let pageContent = null;
 
-  if (path.startsWith('/manga/')) {
-    const slug = decodeURIComponent(path.slice('/manga/'.length));
+  if (pathname.startsWith('/manga/')) {
+    const slug = decodeURIComponent(pathname.slice('/manga/'.length));
     pageContent = (
       <DetailPage
         slug={slug}
@@ -60,8 +67,8 @@ function RouterShell() {
         onLangChange={handleLangChange}
       />
     );
-  } else if (path.startsWith('/read/')) {
-    const endpoint = decodeURIComponent(path.slice('/read/'.length));
+  } else if (pathname.startsWith('/read/')) {
+    const endpoint = decodeURIComponent(pathname.slice('/read/'.length));
     const mangaSlug = params.get('manga') || '';
     pageContent = (
       <ReadPage
@@ -71,36 +78,29 @@ function RouterShell() {
         lang={lang}
       />
     );
-  } else if (path === '/library') {
+  } else if (pathname === '/library') {
     pageContent = <LibraryPage onNavigate={navigate} />;
-  } else if (path === '/leaderboard') {
+  } else if (pathname === '/leaderboard') {
     pageContent = <LeaderboardPage onNavigate={navigate} />;
-  } else if (path === '/profile') {
+  } else if (pathname === '/profile') {
     pageContent = <ProfilePage onNavigate={navigate} />;
-  } else if (path === '/admin') {
+  } else if (pathname === '/admin') {
     pageContent = <AdminPage onNavigate={navigate} />;
   } else {
-    pageContent = (
-      <HomePage
-        searchQuery={searchQuery}
-        onNavigate={navigate}
-        lang={lang}
-      />
-    );
+    pageContent = <HomePage onNavigate={navigate} lang={lang} />;
   }
 
   return (
     <div
-      className={`min-h-screen flex flex-col justify-between bg-[#0A0A0B] text-[#F4F4F6] ${
+      className={`min-h-screen flex flex-col justify-between bg-[#09090B] text-[#F4F4F6] ${
         !isReadMode ? 'pb-16 md:pb-0' : ''
       }`}
     >
       <div>
         {!isReadMode && (
           <TopBar
-            currentRoute={hash}
-            searchQuery={searchQuery}
-            onSearchChange={setSearchQuery}
+            currentPath={pathname}
+            onOpenSearch={() => setSearchModalOpen(true)}
             onNavigate={navigate}
             lang={lang}
             onLangChange={handleLangChange}
@@ -110,9 +110,9 @@ function RouterShell() {
       </div>
 
       {!isReadMode && (
-        <footer className="max-w-6xl mx-auto w-full px-4 sm:px-6 pt-12 sm:pt-16 pb-8">
-          <div className="border-t border-white/[0.08] pt-5 flex items-center justify-between font-mono text-xs text-[#6E6E78]">
-            <span>adamDEX · reader.adamsnyder.my.id</span>
+        <footer className="max-w-6xl mx-auto w-full px-4 sm:px-6 pt-14 pb-8">
+          <div className="border-t border-white/[0.06] pt-5 flex items-center justify-between font-mono text-xs text-[#6E6E78]">
+            <span>adamDEX v2.0 · reader.adamsnyder.my.id</span>
             <a
               href="https://adamsnyder.my.id"
               className="hover:text-white transition-colors"
@@ -123,6 +123,12 @@ function RouterShell() {
         </footer>
       )}
 
+      <CommandSearchModal
+        open={searchModalOpen}
+        onClose={() => setSearchModalOpen(false)}
+        onNavigate={navigate}
+        lang={lang}
+      />
       <AuthModal />
     </div>
   );
