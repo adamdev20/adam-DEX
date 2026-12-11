@@ -1,11 +1,3 @@
-/**
- * adamDEX MangaDex Client Adapter v1.5
- * - Cloudflare Edge Proxy (/api/md & /api/img)
- * - Paginasi penuh feed chapter (hingga 2000+ chapter) + pengurutan numerik akurat
- * - Pembersih sinopsis (Markdown, BBCode, HTML entity, link spam, trailer notes)
- * - Ekstraksi manga_id otomatis di getChapterPages agar direct link selalu terhubung
- */
-
 const MD_PROXY_BASE = '/api/md';
 const UPLOADS_BASE = 'https://uploads.mangadex.org';
 const CONTENT_RATINGS = ['safe', 'suggestive', 'erotica'];
@@ -29,10 +21,6 @@ export function proxyImageUrl(rawUrl = '') {
   return rawUrl;
 }
 
-/**
- * Membersihkan deskripsi MangaDex dari Markdown, BBCode, HTML entity,
- * garis pemisah, serta blok tautan/catatan eksternal.
- */
 export function sanitizeSynopsis(raw = '') {
   if (!raw || typeof raw !== 'string') return '';
 
@@ -46,21 +34,17 @@ export function sanitizeSynopsis(raw = '') {
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/?p>/gi, '\n');
 
-  // Potong bagian catatan/tautan setelah pemisah horizontal (---, ***, ___)
   const dividerMatch = text.search(/\n\s*(?:---|\*\*\*|___)\s*\n/);
   if (dividerMatch > 60) {
     text = text.slice(0, dividerMatch);
   }
 
-  // Hapus tag BBCode: [b], [i], [u], [url=...], [spoiler], dll.
   text = text
     .replace(/\[url=([^\]]+)\](.*?)\[\/url\]/gis, '$2')
     .replace(/\[\/?(?:b|i|u|s|center|quote|code|spoiler|list|\*)\]/gi, '');
 
-  // Ubah Markdown link [Label](https://...) menjadi Label saja
   text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '$1');
 
-  // Hapus simbol Markdown bold/italic/heading/blockquote
   text = text
     .replace(/(\*\*\*|___)(.*?)\1/g, '$2')
     .replace(/(\*\*|__)(.*?)\1/g, '$2')
@@ -68,7 +52,6 @@ export function sanitizeSynopsis(raw = '') {
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/^>\s?/gm, '');
 
-  // Saring baris sampah (URL mentah atau label link eksternal)
   const cleanedLines = text
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -259,10 +242,6 @@ export async function getMangaByGenre(genreId, page = 1, lang = 'id') {
   return { manga_list: items };
 }
 
-/**
- * Mengambil seluruh daftar chapter untuk bahasa tertentu dengan paginasi otomatis
- * + pengurutan numerik yang presisi (termasuk chapter desimal seperti 10.5).
- */
 async function fetchAllFeedChapters(mangaId, lang) {
   const limit = 500;
   const baseParams = {
@@ -337,7 +316,6 @@ async function fetchAllFeedChapters(mangaId, lang) {
       };
     });
 
-  // Urutkan descending berdasarkan angka chapter agar Ch. 10.5 berada tepat di atas Ch. 10
   mapped.sort((a, b) => {
     if (b.numeric_order !== a.numeric_order) {
       return b.numeric_order - a.numeric_order;

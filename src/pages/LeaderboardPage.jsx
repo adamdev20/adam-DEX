@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
+import AdminBadge from '../components/AdminBadge';
 import AvatarBox from '../components/AvatarBox';
 import { useAuth } from '../context/AuthContext';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
 export default function LeaderboardPage({ onNavigate }) {
-  const { user, profile, setAuthModalOpen } = useAuth();
+  const { user, profile, isAdmin, setAuthModalOpen } = useAuth();
   const [leaders, setLeaders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -22,7 +23,7 @@ export default function LeaderboardPage({ onNavigate }) {
       setLoading(true);
       const { data, error: fetchError } = await supabase
         .from('profiles')
-        .select('id, username, avatar_url, chapters_read_count')
+        .select('id, username, avatar_url, role, chapters_read_count')
         .order('chapters_read_count', { ascending: false })
         .order('updated_at', { ascending: true })
         .limit(50);
@@ -70,9 +71,12 @@ export default function LeaderboardPage({ onNavigate }) {
               <div className="font-sans text-xs text-[#8E8E98]">
                 Peringkat Kamu
               </div>
-              <div className="font-mono text-sm sm:text-base font-bold text-white truncate">
-                {userRankIndex !== -1 ? `#${userRankIndex + 1}` : 'Unranked'} · @
-                {profile.username}
+              <div className="flex items-center gap-2 font-mono text-sm sm:text-base font-bold text-white truncate">
+                <span className="truncate">
+                  {userRankIndex !== -1 ? `#${userRankIndex + 1}` : 'Unranked'} · @
+                  {profile.username}
+                </span>
+                {isAdmin && <AdminBadge compact />}
               </div>
             </div>
           </div>
@@ -128,12 +132,17 @@ export default function LeaderboardPage({ onNavigate }) {
               const rank = idx + 1;
               const isTop3 = rank <= 3;
               const isSelf = user && entry.id === user.id;
+              const entryAdmin = entry.role === 'admin';
 
               return (
                 <li
                   key={entry.id}
                   className={`flex items-center justify-between gap-2 px-4 py-3 ${
-                    isSelf ? 'bg-white/[0.06]' : ''
+                    isSelf
+                      ? 'bg-white/[0.07]'
+                      : entryAdmin
+                      ? 'bg-white/[0.03]'
+                      : ''
                   }`}
                 >
                   <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
@@ -155,6 +164,7 @@ export default function LeaderboardPage({ onNavigate }) {
                     <span className="font-mono text-xs sm:text-sm font-medium text-white truncate">
                       @{entry.username}
                     </span>
+                    {entryAdmin && <AdminBadge compact />}
                   </div>
 
                   <div className="shrink-0 font-mono text-xs sm:text-sm font-semibold text-white">
@@ -168,7 +178,22 @@ export default function LeaderboardPage({ onNavigate }) {
       )}
 
       {user && (
-        <div className="mt-5 text-right">
+        <div className="mt-5 flex items-center justify-between">
+          {isAdmin ? (
+            <a
+              href="#/admin"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate('#/admin');
+              }}
+              className="font-mono text-xs text-white/90 hover:text-white underline underline-offset-4"
+            >
+              ⚡ Kelola Leaderboard di Admin Console
+            </a>
+          ) : (
+            <span />
+          )}
+
           <a
             href="#/profile"
             onClick={(e) => {

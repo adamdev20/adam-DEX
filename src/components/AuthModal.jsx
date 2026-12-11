@@ -76,7 +76,7 @@ export default function AuthModal() {
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value.toLowerCase())}
-                  placeholder="adam_dex"
+                  placeholder="adam"
                   pattern="[a-z0-9_]{3,20}"
                   className="w-full bg-[#0A0A0B] border border-white/15 focus:border-white/40 rounded-lg px-3.5 py-2 font-mono text-sm text-white focus:outline-none"
                 />

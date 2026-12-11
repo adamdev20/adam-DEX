@@ -1,31 +1,46 @@
 -- ============================================================================
--- ADAMDEX — SUPABASE DATABASE & STORAGE SCHEMA
--- Jalankan seluruh skrip ini di Supabase Dashboard -> SQL Editor -> New Query
+-- ADAMDEX v1.6 — SUPABASE SCHEMA, GRANTS, & ADMIN ROLE SYSTEM
+-- Aman dijalankan berulang kali (Idempotent) di SQL Editor Supabase
 -- ============================================================================
 
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   username text unique not null,
   avatar_url text,
+  role text not null default 'user' check (role in ('user', 'admin')),
   chapters_read_count integer not null default 0,
   updated_at timestamptz not null default now(),
   constraint username_format check (username ~ '^[a-z0-9_]{3,20}$')
 );
 
-alter table public.profiles enable row level security;
+alter table public.profiles
+  add column if not exists role text not null default 'user'
+  check (role in ('user', 'admin'));
 
-create policy "Profiles dapat dilihat publik untuk leaderboard"
-  on public.profiles for select
-  using (true);
+-- Kunci kolom role agar tidak bisa diubah lewat API browser biasa
+create or replace function public.protect_profile_role()
+returns trigger
+language plpgsql
+as $$
+begin
+  if new.role is distinct from old.role then
+    if coalesce(auth.role(), '') in ('anon', 'authenticated') then
+      raise exception 'Forbidden: role hanya dapat diubah melalui SQL Editor.';
+    end if;
+  end if;
+  return new;
+end;
+$$;
 
-create policy "User dapat mengupdate profil sendiri"
-  on public.profiles for update
-  using (auth.uid() = id)
-  with check (auth.uid() = id);
+drop trigger if exists trg_protect_profile_role on public.profiles;
+create trigger trg_protect_profile_role
+  before update on public.profiles
+  for each row execute procedure public.protect_profile_role();
 
-create policy "User dapat membuat profil sendiri"
-  on public.profiles for insert
-  with check (auth.uid() = id);
+-- Otomatis jadikan username 'adam' sebagai admin jika sudah terdaftar
+update public.profiles
+set role = 'admin', updated_at = now()
+where username = 'adam';
 
 create or replace function public.handle_new_user()
 returns trigger
@@ -36,8 +51,8 @@ declare
   generated_username text;
 begin
   generated_username := 'reader_' || substr(replace(new.id::text, '-', ''), 1, 6);
-  insert into public.profiles (id, username)
-  values (new.id, generated_username)
+  insert into public.profiles (id, username, role)
+  values (new.id, generated_username, 'user')
   on conflict (id) do nothing;
   return new;
 end;
@@ -48,6 +63,7 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute procedure public.handle_new_user();
 
+-- Tabel Bookmarks
 create table if not exists public.user_bookmarks (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -60,13 +76,7 @@ create table if not exists public.user_bookmarks (
   unique (user_id, manga_slug)
 );
 
-alter table public.user_bookmarks enable row level security;
-
-create policy "User kelola bookmark sendiri"
-  on public.user_bookmarks for all
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
-
+-- Tabel Reading History
 create table if not exists public.reading_history (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -81,13 +91,7 @@ create table if not exists public.reading_history (
   unique (user_id, manga_slug)
 );
 
-alter table public.reading_history enable row level security;
-
-create policy "User kelola riwayat baca sendiri"
-  on public.reading_history for all
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
-
+-- Tabel Preferensi Reader
 create table if not exists public.user_preferences (
   user_id uuid primary key references auth.users(id) on delete cascade,
   reader_width text not null default '800px' check (reader_width in ('fit', '800px', '1000px')),
@@ -95,13 +99,29 @@ create table if not exists public.user_preferences (
   updated_at timestamptz not null default now()
 );
 
-alter table public.user_preferences enable row level security;
+-- Tabel Pengumuman Global (Admin Broadcast)
+create table if not exists public.site_settings (
+  id integer primary key default 1 check (id = 1),
+  announcement_text text not null default '',
+  announcement_active boolean not null default false,
+  updated_at timestamptz not null default now()
+);
 
-create policy "User kelola preferensi sendiri"
-  on public.user_preferences for all
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+insert into public.site_settings (id, announcement_text, announcement_active)
+values (1, '', false)
+on conflict (id) do nothing;
 
+-- Tabel Pilihan Admin (Featured Manga di Beranda)
+create table if not exists public.featured_manga (
+  manga_slug text primary key,
+  manga_title text not null,
+  manga_thumb text,
+  manga_type text default 'Manga',
+  note text default '',
+  created_at timestamptz not null default now()
+);
+
+-- RPC: Catat chapter selesai dibaca (User)
 create or replace function public.record_chapter_completion(
   p_manga_slug text,
   p_manga_title text,
@@ -170,14 +190,170 @@ begin
 end;
 $$;
 
+-- RPC Superior Admin 1: Atur skor chapters_read_count user mana pun
+create or replace function public.admin_set_user_chapters(
+  p_target_user_id uuid,
+  p_new_count integer
+)
+returns void
+language plpgsql
+security definer set search_path = public
+as $$
+begin
+  if not exists (
+    select 1 from public.profiles
+    where id = auth.uid() and role = 'admin'
+  ) then
+    raise exception 'Akses ditolak: khusus admin.';
+  end if;
+
+  update public.profiles
+  set chapters_read_count = greatest(0, coalesce(p_new_count, 0)),
+      updated_at = now()
+  where id = p_target_user_id;
+end;
+$$;
+
+-- RPC Superior Admin 2: Hapus profil spam dari leaderboard
+create or replace function public.admin_remove_profile(
+  p_target_user_id uuid
+)
+returns void
+language plpgsql
+security definer set search_path = public
+as $$
+begin
+  if not exists (
+    select 1 from public.profiles
+    where id = auth.uid() and role = 'admin'
+  ) then
+    raise exception 'Akses ditolak: khusus admin.';
+  end if;
+
+  if p_target_user_id = auth.uid() then
+    raise exception 'Tidak dapat menghapus akun admin sendiri.';
+  end if;
+
+  delete from public.profiles where id = p_target_user_id;
+end;
+$$;
+
+-- ============================================================================
+-- GRANTS & ROW LEVEL SECURITY (RLS)
+-- ============================================================================
+grant usage on schema public to anon, authenticated;
+
+grant select on public.profiles to anon, authenticated;
+grant insert, update on public.profiles to authenticated;
+
+grant select, insert, update, delete on public.user_bookmarks to authenticated;
+grant select, insert, update, delete on public.reading_history to authenticated;
+grant select, insert, update, delete on public.user_preferences to authenticated;
+
+grant select on public.site_settings to anon, authenticated;
+grant insert, update on public.site_settings to authenticated;
+
+grant select on public.featured_manga to anon, authenticated;
+grant insert, update, delete on public.featured_manga to authenticated;
+
+grant execute on function public.record_chapter_completion(text, text, text, text, text) to authenticated;
+grant execute on function public.admin_set_user_chapters(uuid, integer) to authenticated;
+grant execute on function public.admin_remove_profile(uuid) to authenticated;
+
+alter table public.profiles enable row level security;
+alter table public.user_bookmarks enable row level security;
+alter table public.reading_history enable row level security;
+alter table public.user_preferences enable row level security;
+alter table public.site_settings enable row level security;
+alter table public.featured_manga enable row level security;
+
+drop policy if exists "Profiles dapat dilihat publik untuk leaderboard" on public.profiles;
+create policy "Profiles dapat dilihat publik untuk leaderboard"
+  on public.profiles for select
+  using (true);
+
+drop policy if exists "User dapat mengupdate profil sendiri" on public.profiles;
+create policy "User dapat mengupdate profil sendiri"
+  on public.profiles for update
+  using (auth.uid() = id)
+  with check (auth.uid() = id);
+
+drop policy if exists "User dapat membuat profil sendiri" on public.profiles;
+create policy "User dapat membuat profil sendiri"
+  on public.profiles for insert
+  with check (auth.uid() = id);
+
+drop policy if exists "User kelola bookmark sendiri" on public.user_bookmarks;
+create policy "User kelola bookmark sendiri"
+  on public.user_bookmarks for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop policy if exists "User kelola riwayat baca sendiri" on public.reading_history;
+create policy "User kelola riwayat baca sendiri"
+  on public.reading_history for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop policy if exists "User kelola preferensi sendiri" on public.user_preferences;
+create policy "User kelola preferensi sendiri"
+  on public.user_preferences for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Publik baca site_settings" on public.site_settings;
+create policy "Publik baca site_settings"
+  on public.site_settings for select
+  using (true);
+
+drop policy if exists "Admin kelola site_settings" on public.site_settings;
+create policy "Admin kelola site_settings"
+  on public.site_settings for all
+  using (
+    exists (
+      select 1 from public.profiles
+      where id = auth.uid() and role = 'admin'
+    )
+  )
+  with check (
+    exists (
+      select 1 from public.profiles
+      where id = auth.uid() and role = 'admin'
+    )
+  );
+
+drop policy if exists "Publik baca featured_manga" on public.featured_manga;
+create policy "Publik baca featured_manga"
+  on public.featured_manga for select
+  using (true);
+
+drop policy if exists "Admin kelola featured_manga" on public.featured_manga;
+create policy "Admin kelola featured_manga"
+  on public.featured_manga for all
+  using (
+    exists (
+      select 1 from public.profiles
+      where id = auth.uid() and role = 'admin'
+    )
+  )
+  with check (
+    exists (
+      select 1 from public.profiles
+      where id = auth.uid() and role = 'admin'
+    )
+  );
+
+-- Storage Bucket Avatars
 insert into storage.buckets (id, name, public)
 values ('avatars', 'avatars', true)
 on conflict (id) do nothing;
 
+drop policy if exists "Avatar publik dapat dibaca siapa saja" on storage.objects;
 create policy "Avatar publik dapat dibaca siapa saja"
   on storage.objects for select
   using (bucket_id = 'avatars');
 
+drop policy if exists "User dapat upload avatar ke folder sendiri" on storage.objects;
 create policy "User dapat upload avatar ke folder sendiri"
   on storage.objects for insert
   with check (
@@ -185,6 +361,7 @@ create policy "User dapat upload avatar ke folder sendiri"
     and auth.uid()::text = (storage.foldername(name))[1]
   );
 
+drop policy if exists "User dapat update avatar sendiri" on storage.objects;
 create policy "User dapat update avatar sendiri"
   on storage.objects for update
   using (
@@ -192,6 +369,7 @@ create policy "User dapat update avatar sendiri"
     and auth.uid()::text = (storage.foldername(name))[1]
   );
 
+drop policy if exists "User dapat hapus avatar sendiri" on storage.objects;
 create policy "User dapat hapus avatar sendiri"
   on storage.objects for delete
   using (

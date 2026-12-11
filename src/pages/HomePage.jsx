@@ -20,7 +20,7 @@ const TABS = [
 ];
 
 export default function HomePage({ searchQuery, onNavigate, lang }) {
-  const { recentHistory } = useLibrary();
+  const { recentHistory, featuredManga } = useLibrary();
   const debouncedSearch = useDebounce(searchQuery, 450);
 
   const [activeTab, setActiveTab] = useState('latest');
@@ -101,6 +101,38 @@ export default function HomePage({ searchQuery, onNavigate, lang }) {
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-7">
+      {/* Strip Pilihan Admin (Curated Featured Manga) */}
+      {!isSearching && featuredManga.length > 0 && (
+        <section className="mb-8">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-white text-[#0A0A0B]">
+                ADMIN PICKS
+              </span>
+              <h2 className="font-sans text-xs font-semibold uppercase tracking-wider text-white/90">
+                Rekomendasi Kurasi
+              </h2>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
+            {featuredManga.map((item) => (
+              <MangaCard
+                key={item.manga_slug}
+                item={{
+                  endpoint: item.manga_slug,
+                  title: item.manga_title,
+                  thumb: item.manga_thumb,
+                  type: item.manga_type,
+                }}
+                badgeText={item.note || 'PILIHAN ADMIN'}
+                onNavigate={onNavigate}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Strip Lanjut Baca */}
       {!isSearching && recentHistory.length > 0 && (
         <section className="mb-8">
@@ -180,7 +212,7 @@ export default function HomePage({ searchQuery, onNavigate, lang }) {
         </section>
       )}
 
-      {/* Filter & Category Controls (Horizontal Scrollable on Mobile) */}
+      {/* Filter & Category Controls */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/[0.08] pb-4 mb-6">
         {isSearching ? (
           <div className="font-sans text-sm text-[#8E8E98]">

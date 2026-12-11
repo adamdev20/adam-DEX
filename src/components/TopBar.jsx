@@ -1,6 +1,7 @@
 import React from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLibrary } from '../context/LibraryContext';
+import AdminBadge from './AdminBadge';
 import AvatarBox from './AvatarBox';
 
 export default function TopBar({
@@ -11,13 +12,14 @@ export default function TopBar({
   lang,
   onLangChange,
 }) {
-  const { user, profile, setAuthModalOpen } = useAuth();
-  const { bookmarks } = useLibrary();
+  const { user, profile, isAdmin, setAuthModalOpen } = useAuth();
+  const { bookmarks, announcement } = useLibrary();
 
   const navItems = [
     { label: 'Jelajah', path: '#/' },
     { label: `Library${bookmarks.length ? ` (${bookmarks.length})` : ''}`, path: '#/library' },
     { label: 'Leaderboard', path: '#/leaderboard' },
+    ...(isAdmin ? [{ label: 'Admin', path: '#/admin' }] : []),
   ];
 
   const isActive = (path) => {
@@ -25,8 +27,29 @@ export default function TopBar({
     return currentRoute.startsWith(path);
   };
 
+  const mobileItems = [
+    { label: 'Jelajah', path: '#/', icon: '⌕' },
+    {
+      label: bookmarks.length ? `Library (${bookmarks.length})` : 'Library',
+      path: '#/library',
+      icon: '▤',
+    },
+    { label: 'Rank', path: '#/leaderboard', icon: '★' },
+    ...(isAdmin ? [{ label: 'Admin', path: '#/admin', icon: '⚡' }] : []),
+    { label: user ? 'Profil' : 'Akun', path: '#/profile', icon: '◉' },
+  ];
+
   return (
     <>
+      {announcement?.announcement_active && announcement?.announcement_text && (
+        <div className="w-full bg-white text-[#0A0A0B] px-4 py-1.5 text-center font-sans text-xs font-medium border-b border-black/10">
+          <span className="font-mono text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[#0A0A0B] text-white mr-2">
+            INFO
+          </span>
+          <span>{announcement.announcement_text}</span>
+        </div>
+      )}
+
       <header className="sticky top-0 z-40 w-full bg-[#0A0A0B]/92 backdrop-blur-md border-b border-white/[0.08]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-2.5 sm:py-3 flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5 sm:gap-3">
           {/* Left: Back to Hub + Brand adamDEX + Language Switch */}
@@ -157,7 +180,7 @@ export default function TopBar({
                   e.preventDefault();
                   onNavigate('#/profile');
                 }}
-                className={`flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-full border transition-colors ${
+                className={`flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-full border transition-colors ${
                   currentRoute === '#/profile'
                     ? 'border-white/40 bg-white/10'
                     : 'border-white/10 bg-[#141418] hover:border-white/30'
@@ -168,9 +191,10 @@ export default function TopBar({
                   avatarUrl={profile?.avatar_url}
                   sizeClass="w-6 h-6 text-[10px]"
                 />
-                <span className="font-mono text-xs text-white/90 max-w-[90px] sm:max-w-none truncate">
+                <span className="font-mono text-xs text-white/90 max-w-[80px] sm:max-w-none truncate">
                   @{profile?.username || 'user'}
                 </span>
+                {isAdmin && <AdminBadge compact />}
               </a>
             ) : (
               <button
@@ -188,18 +212,11 @@ export default function TopBar({
       {/* Mobile Bottom Navigation Bar (< 768px) */}
       <nav
         aria-label="Navigasi Utama"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#0A0A0B]/95 backdrop-blur-md border-t border-white/10 grid grid-cols-4 pb-[env(safe-area-inset-bottom)]"
+        className={`md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#0A0A0B]/95 backdrop-blur-md border-t border-white/10 pb-[env(safe-area-inset-bottom)] grid ${
+          isAdmin ? 'grid-cols-5' : 'grid-cols-4'
+        }`}
       >
-        {[
-          { label: 'Jelajah', path: '#/', icon: '⌕' },
-          {
-            label: bookmarks.length ? `Library (${bookmarks.length})` : 'Library',
-            path: '#/library',
-            icon: '▤',
-          },
-          { label: 'Rank', path: '#/leaderboard', icon: '★' },
-          { label: user ? 'Profil' : 'Akun', path: '#/profile', icon: '◉' },
-        ].map((item) => {
+        {mobileItems.map((item) => {
           const active = isActive(item.path);
           return (
             <a
@@ -214,7 +231,7 @@ export default function TopBar({
               }`}
             >
               <span className="font-mono text-sm leading-none">{item.icon}</span>
-              <span className="truncate max-w-[76px]">{item.label}</span>
+              <span className="truncate max-w-[70px]">{item.label}</span>
             </a>
           );
         })}

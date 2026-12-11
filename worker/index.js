@@ -1,5 +1,5 @@
 const MD_API_ORIGIN = 'https://api.mangadex.org';
-const USER_AGENT = 'adamDEX/1.5 (https://reader.adamsnyder.my.id)';
+const USER_AGENT = 'adamDEX/1.6 (https://reader.adamsnyder.my.id)';
 
 function isAllowedImageHost(hostname) {
   return (

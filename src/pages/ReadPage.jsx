@@ -3,10 +3,14 @@ import { useAuth } from '../context/AuthContext';
 import { useLibrary } from '../context/LibraryContext';
 import { cleanSlug, getChapterPages, getMangaDetail } from '../lib/mangaApi';
 
-function PageImage({ src, saverSrc, proxyFallbackSrc, dataSaverMode, pageNumber }) {
-  // Stage 0: Direct MangaDex @Home (HD atau Data-Saver sesuai preferensi)
-  // Stage 1: Fallback via /api/img proxy (data-saver) jika ISP memblokir node @Home
-  // Stage 2: Tombol muat ulang manual
+function PageImage({
+  src,
+  saverSrc,
+  proxyFallbackSrc,
+  dataSaverMode,
+  preloadAll,
+  pageNumber,
+}) {
   const [stage, setStage] = useState(0);
   const [retryKey, setRetryKey] = useState(0);
 
@@ -38,10 +42,11 @@ function PageImage({ src, saverSrc, proxyFallbackSrc, dataSaverMode, pageNumber 
 
   return (
     <img
+      id={`page-${pageNumber}`}
       key={`${stage}-${retryKey}-${dataSaverMode ? 'ds' : 'hd'}`}
       src={activeSrc}
       alt={`Halaman ${pageNumber}`}
-      loading={pageNumber <= 4 ? 'eager' : 'lazy'}
+      loading={preloadAll || pageNumber <= 4 ? 'eager' : 'lazy'}
       referrerPolicy="no-referrer"
       onError={() => setStage((s) => s + 1)}
       className="w-full h-auto block select-none"
@@ -50,7 +55,7 @@ function PageImage({ src, saverSrc, proxyFallbackSrc, dataSaverMode, pageNumber 
 }
 
 export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, lang }) {
-  const { user, setAuthModalOpen } = useAuth();
+  const { user, isAdmin, setAuthModalOpen } = useAuth();
   const {
     preferences,
     updatePreferences,
@@ -75,7 +80,6 @@ export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, 
   const lastSavedPctRef = useRef(0);
   const lastScrollYRef = useRef(0);
 
-  // Gunakan parameter URL atau manga_id langsung dari respons chapter MangaDex
   const resolvedMangaSlug = useMemo(() => {
     if (mangaSlugParam) return cleanSlug(mangaSlugParam);
     if (chapterData?.manga_id) return cleanSlug(chapterData.manga_id);
@@ -154,8 +158,6 @@ export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, 
     };
   }, [resolvedMangaSlug, effectiveLang]);
 
-  // Smart Prev/Next: lompat ke nomor chapter berbeda berikutnya/sebelumnya
-  // (mengutamakan grup scanlation yang sama jika tersedia)
   const { prevChapter, nextChapter } = useMemo(() => {
     const list = mangaMeta.chapters || [];
     const currentIndex = list.findIndex(
@@ -167,7 +169,6 @@ export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, 
     const currentNum = String(current.chapter_num ?? '');
     const currentGroup = current.group_name || '';
 
-    // List berurutan descending (Ch. terbaru di index 0, Ch. 1 di index terakhir)
     const newerCandidates = list
       .slice(0, currentIndex)
       .filter((ch) => String(ch.chapter_num ?? '') !== currentNum);
@@ -250,7 +251,6 @@ export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, 
       const pct = maxScroll <= 0 ? 100 : Math.round((scrollTop / maxScroll) * 100);
       setScrollPct(pct);
 
-      // Auto-hide HUD saat scroll ke bawah jauh, muncul kembali saat scroll ke atas
       const delta = scrollTop - lastScrollYRef.current;
       if (scrollTop < 80 || pct >= 96) {
         setHudVisible(true);
@@ -309,13 +309,17 @@ export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, 
     ? chapterData.chapter_image
     : [];
 
+  const handleJumpPage = (pageNum) => {
+    const el = document.getElementById(`page-${pageNum}`);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   return (
     <div
       className={`min-h-screen w-full transition-colors ${
         isDark ? 'bg-[#09090B] text-[#F4F4F6]' : 'bg-[#F4F4F2] text-[#111111]'
       }`}
     >
-      {/* Compact Single-Row Responsive HUD */}
       <header
         className={`sticky top-0 z-40 border-b backdrop-blur-md transition-transform duration-200 ${
           hudVisible ? 'translate-y-0' : '-translate-y-full'
@@ -326,7 +330,6 @@ export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, 
         }`}
       >
         <div className="max-w-5xl mx-auto px-3 sm:px-4 py-2 flex items-center justify-between gap-2">
-          {/* Left: Back + Chapter Selector */}
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <a
               href={
@@ -352,7 +355,7 @@ export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, 
                 aria-label="Pilih Chapter"
                 value={cleanEp}
                 onChange={(e) => goToChapterEndpoint(e.target.value)}
-                className={`min-w-0 max-w-[165px] sm:max-w-xs truncate px-2 py-1 rounded-md border border-current/20 bg-transparent font-sans text-xs font-medium focus:outline-none ${
+                className={`min-w-0 max-w-[155px] sm:max-w-xs truncate px-2 py-1 rounded-md border border-current/20 bg-transparent font-sans text-xs font-medium focus:outline-none ${
                   isDark ? 'text-[#F4F4F6]' : 'text-[#111111]'
                 }`}
               >
@@ -373,11 +376,49 @@ export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, 
             )}
           </div>
 
-          {/* Right: Progress + Quality + Width (Desktop) + Theme */}
           <div className="flex items-center gap-1.5 font-mono text-[11px] shrink-0">
             <span className="px-1.5 py-1 opacity-65 hidden sm:inline">
               {scrollPct}%
             </span>
+
+            {/* Superior Admin Feature: Preload All Pages & Quick Page Jump */}
+            {isAdmin && pages.length > 0 && (
+              <>
+                <select
+                  aria-label="Lompat Halaman"
+                  defaultValue="1"
+                  onChange={(e) => handleJumpPage(e.target.value)}
+                  className={`hidden sm:block px-1.5 py-1 rounded-md border border-current/20 bg-transparent ${
+                    isDark ? 'text-[#F4F4F6]' : 'text-[#111111]'
+                  }`}
+                  title="Admin Quick Jump Page"
+                >
+                  {pages.map((p, i) => {
+                    const num = p.image_number || i + 1;
+                    return (
+                      <option key={num} value={num} className="text-[#111111]">
+                        P.{num}/{pages.length}
+                      </option>
+                    );
+                  })}
+                </select>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    updatePreferences({ preload_all: !preferences.preload_all })
+                  }
+                  title="Admin Turbo Preload: muat seluruh halaman sekaligus"
+                  className={`px-2 py-1 rounded-md border transition-colors ${
+                    preferences.preload_all
+                      ? 'bg-white text-[#0A0A0B] border-white font-semibold'
+                      : 'border-current/20 opacity-85 hover:opacity-100'
+                  }`}
+                >
+                  ⚡Preload
+                </button>
+              </>
+            )}
 
             <button
               type="button"
@@ -455,6 +496,7 @@ export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, 
                 saverSrc={p.saver_direct_link}
                 proxyFallbackSrc={p.proxy_fallback_link}
                 dataSaverMode={Boolean(preferences.data_saver)}
+                preloadAll={Boolean(isAdmin && preferences.preload_all)}
                 pageNumber={p.image_number || idx + 1}
               />
             ))}

@@ -11,8 +11,16 @@ const STATUS_OPTIONS = [
 ];
 
 export default function DetailPage({ slug, onNavigate, lang, onLangChange }) {
-  const { user, setAuthModalOpen } = useAuth();
-  const { bookmarks, historyMap, saveBookmark, removeBookmark } = useLibrary();
+  const { user, isAdmin, setAuthModalOpen } = useAuth();
+  const {
+    bookmarks,
+    historyMap,
+    featuredManga,
+    saveBookmark,
+    removeBookmark,
+    pinFeaturedManga,
+    unpinFeaturedManga,
+  } = useLibrary();
 
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -22,6 +30,7 @@ export default function DetailPage({ slug, onNavigate, lang, onLangChange }) {
   const [dedupeChapters, setDedupeChapters] = useState(false);
   const [bookmarkNotice, setBookmarkNotice] = useState('');
   const [synopsisExpanded, setSynopsisExpanded] = useState(false);
+  const [pinBusy, setPinBusy] = useState(false);
 
   const cleanedSlug = cleanSlug(slug);
 
@@ -63,6 +72,9 @@ export default function DetailPage({ slug, onNavigate, lang, onLangChange }) {
 
   const currentBookmark = bookmarks.find(
     (b) => cleanSlug(b.manga_slug) === cleanedSlug
+  );
+  const isPinnedFeatured = featuredManga.some(
+    (f) => cleanSlug(f.manga_slug) === cleanedSlug
   );
   const mangaHistory = historyMap[cleanedSlug];
   const readChaptersSet = useMemo(
@@ -111,6 +123,31 @@ export default function DetailPage({ slug, onNavigate, lang, onLangChange }) {
       );
     } catch (err) {
       setBookmarkNotice(err.message);
+    }
+  };
+
+  const handleToggleFeatured = async () => {
+    if (!detail || !isAdmin) return;
+    setPinBusy(true);
+    setBookmarkNotice('');
+    try {
+      if (isPinnedFeatured) {
+        await unpinFeaturedManga(cleanedSlug);
+        setBookmarkNotice('Dihapus dari Pilihan Admin di Beranda.');
+      } else {
+        await pinFeaturedManga({
+          slug: cleanedSlug,
+          title: detail.title,
+          thumb: detail.thumb,
+          type: detail.type,
+          note: 'ADMIN PICK',
+        });
+        setBookmarkNotice('Disematkan ke Pilihan Admin di Beranda.');
+      }
+    } catch (err) {
+      setBookmarkNotice(err.message);
+    } finally {
+      setPinBusy(false);
     }
   };
 
@@ -168,11 +205,9 @@ export default function DetailPage({ slug, onNavigate, lang, onLangChange }) {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-8 items-start">
-        {/* Sidebar on Desktop / Compact Horizontal Hero Card on Mobile */}
         <aside className="md:col-span-4 lg:col-span-3 md:sticky md:top-20 space-y-3 sm:space-y-4">
           <div className="rounded-xl border border-white/10 bg-[#121216] overflow-hidden p-3.5 sm:p-4 md:p-0">
             <div className="flex md:block gap-3.5 sm:gap-4 items-start">
-              {/* Thumbnail: Compact on Mobile, Full Poster on Desktop */}
               <div className="w-24 sm:w-28 md:w-full aspect-[2/3] shrink-0 rounded-lg md:rounded-none overflow-hidden bg-[#19191F] border border-white/10 md:border-0">
                 {detail.thumb ? (
                   <img
@@ -187,7 +222,6 @@ export default function DetailPage({ slug, onNavigate, lang, onLangChange }) {
                 )}
               </div>
 
-              {/* Mobile-only Title & Quick Meta beside Cover */}
               <div className="flex-1 min-w-0 md:hidden space-y-1.5">
                 <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
                   <span className="px-1.5 py-0.5 rounded bg-white text-[#0A0A0B] font-semibold">
@@ -209,7 +243,6 @@ export default function DetailPage({ slug, onNavigate, lang, onLangChange }) {
               </div>
             </div>
 
-            {/* Action Buttons (Full width on both Mobile & Desktop) */}
             <div className="mt-3.5 md:mt-0 md:p-4 space-y-2.5">
               {resumeEndpoint && (
                 <a
@@ -276,6 +309,24 @@ export default function DetailPage({ slug, onNavigate, lang, onLangChange }) {
                 </button>
               )}
 
+              {/* Superior Admin Control: Pin/Unpin to Featured */}
+              {isAdmin && (
+                <button
+                  type="button"
+                  disabled={pinBusy}
+                  onClick={handleToggleFeatured}
+                  className={`w-full py-2 px-3 rounded-lg border font-mono text-[11px] font-semibold transition-colors ${
+                    isPinnedFeatured
+                      ? 'border-white bg-white/15 text-white'
+                      : 'border-white/20 bg-[#0A0A0B] text-[#8E8E98] hover:text-white hover:border-white/40'
+                  }`}
+                >
+                  {isPinnedFeatured
+                    ? '★ Terpasang di Pilihan Admin'
+                    : '☆ Pin ke Pilihan Admin'}
+                </button>
+              )}
+
               {bookmarkNotice && (
                 <div className="rounded-md font-sans text-[11px] text-white/90 bg-white/10 px-2.5 py-1.5 border border-white/15">
                   {bookmarkNotice}
@@ -284,7 +335,6 @@ export default function DetailPage({ slug, onNavigate, lang, onLangChange }) {
             </div>
           </div>
 
-          {/* Metadata Card (Hidden on Mobile since shown in Hero Header, Visible on Desktop) */}
           <div className="hidden md:block rounded-xl border border-white/10 bg-[#121216] p-4 font-sans text-xs space-y-2.5">
             <div className="flex justify-between items-center">
               <span className="text-[#8E8E98]">Format</span>
@@ -311,9 +361,7 @@ export default function DetailPage({ slug, onNavigate, lang, onLangChange }) {
           </div>
         </aside>
 
-        {/* Right Main Content: Header, Clean Synopsis, Chapter Feed */}
         <main className="md:col-span-8 lg:col-span-9 space-y-5 sm:space-y-7">
-          {/* Header & Clean Synopsis Box */}
           <section className="rounded-xl border border-white/10 bg-[#121216] p-4 sm:p-6 space-y-4">
             <div className="hidden md:block">
               <h1 className="font-sans text-2xl lg:text-3xl font-bold tracking-tight text-white leading-snug">
@@ -372,10 +420,8 @@ export default function DetailPage({ slug, onNavigate, lang, onLangChange }) {
             </div>
           </section>
 
-          {/* Chapter List Section */}
           <section className="rounded-xl border border-white/10 bg-[#121216] overflow-hidden">
             <div className="p-3.5 sm:p-5 border-b border-white/[0.08] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              {/* Language Switcher Pills with Chapter Counts */}
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -395,7 +441,6 @@ export default function DetailPage({ slug, onNavigate, lang, onLangChange }) {
                 </button>
               </div>
 
-              {/* Filter, Dedupe & Sort Controls */}
               <div className="flex items-center gap-2">
                 <input
                   type="text"

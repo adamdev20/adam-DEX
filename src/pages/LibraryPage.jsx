@@ -43,7 +43,6 @@ export default function LibraryPage({ onNavigate }) {
         </span>
       </div>
 
-      {/* Main Section Switch: Bookmarks vs Riwayat Baca */}
       <div className="flex items-center gap-2 mb-5">
         <button
           type="button"

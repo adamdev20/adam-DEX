@@ -3,6 +3,7 @@ import AuthModal from './components/AuthModal';
 import TopBar from './components/TopBar';
 import { AuthProvider } from './context/AuthContext';
 import { LibraryProvider } from './context/LibraryContext';
+import AdminPage from './pages/AdminPage';
 import DetailPage from './pages/DetailPage';
 import HomePage from './pages/HomePage';
 import LeaderboardPage from './pages/LeaderboardPage';
@@ -76,6 +77,8 @@ function RouterShell() {
     pageContent = <LeaderboardPage onNavigate={navigate} />;
   } else if (path === '/profile') {
     pageContent = <ProfilePage onNavigate={navigate} />;
+  } else if (path === '/admin') {
+    pageContent = <AdminPage onNavigate={navigate} />;
   } else {
     pageContent = (
       <HomePage

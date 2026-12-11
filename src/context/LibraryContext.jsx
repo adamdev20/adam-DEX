@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { cleanSlug } from '../lib/mangaApi';
-import { supabase } from '../lib/supabase';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { useAuth } from './AuthContext';
 
 const LibraryContext = createContext(null);
@@ -20,18 +20,50 @@ function readLocalJson(key, fallback) {
 }
 
 export function LibraryProvider({ children }) {
-  const { user, refreshProfile } = useAuth();
+  const { user, isAdmin, refreshProfile } = useAuth();
 
   const [bookmarks, setBookmarks] = useState([]);
   const [historyMap, setHistoryMap] = useState({});
+  const [announcement, setAnnouncement] = useState({
+    announcement_text: '',
+    announcement_active: false,
+  });
+  const [featuredManga, setFeaturedManga] = useState([]);
   const [preferences, setPreferences] = useState(() =>
     readLocalJson(LOCAL_PREFS_KEY, {
       reader_width: '800px',
       reader_theme: 'dark',
       data_saver: false,
+      preload_all: false,
     })
   );
   const [loadingLibrary, setLoadingLibrary] = useState(false);
+
+  const loadGlobalSiteData = useCallback(async () => {
+    if (!isSupabaseConfigured || !supabase) return;
+
+    const [annRes, featRes] = await Promise.all([
+      supabase.from('site_settings').select('*').eq('id', 1).maybeSingle(),
+      supabase
+        .from('featured_manga')
+        .select('*')
+        .order('created_at', { ascending: false }),
+    ]);
+
+    if (annRes.data) {
+      setAnnouncement({
+        announcement_text: annRes.data.announcement_text || '',
+        announcement_active: Boolean(annRes.data.announcement_active),
+      });
+    }
+    if (Array.isArray(featRes.data)) {
+      setFeaturedManga(featRes.data);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadGlobalSiteData();
+  }, [loadGlobalSiteData]);
 
   const syncGuestDataToCloud = useCallback(async (userId) => {
     if (!supabase || !userId) return;
@@ -88,6 +120,7 @@ export function LibraryProvider({ children }) {
           reader_width: '800px',
           reader_theme: 'dark',
           data_saver: false,
+          preload_all: false,
         }),
       }));
       return;
@@ -307,6 +340,55 @@ export function LibraryProvider({ children }) {
     }
   };
 
+  // --- ADMIN ACTIONS ---
+  const saveAnnouncement = async ({ text, active }) => {
+    if (!supabase || !isAdmin) throw new Error('Akses khusus admin.');
+    const payload = {
+      id: 1,
+      announcement_text: text.trim(),
+      announcement_active: Boolean(active),
+      updated_at: new Date().toISOString(),
+    };
+    const { data, error } = await supabase
+      .from('site_settings')
+      .upsert(payload)
+      .select()
+      .single();
+    if (error) throw error;
+    setAnnouncement({
+      announcement_text: data.announcement_text,
+      announcement_active: data.announcement_active,
+    });
+  };
+
+  const pinFeaturedManga = async ({ slug, title, thumb, type, note = '' }) => {
+    if (!supabase || !isAdmin) throw new Error('Akses khusus admin.');
+    const clean = cleanSlug(slug);
+    const { error } = await supabase.from('featured_manga').upsert({
+      manga_slug: clean,
+      manga_title: title,
+      manga_thumb: thumb || '',
+      manga_type: type || 'Manga',
+      note: note.trim(),
+      created_at: new Date().toISOString(),
+    });
+    if (error) throw error;
+    await loadGlobalSiteData();
+  };
+
+  const unpinFeaturedManga = async (rawSlug) => {
+    if (!supabase || !isAdmin) throw new Error('Akses khusus admin.');
+    const clean = cleanSlug(rawSlug);
+    const { error } = await supabase
+      .from('featured_manga')
+      .delete()
+      .eq('manga_slug', clean);
+    if (error) throw error;
+    setFeaturedManga((prev) =>
+      prev.filter((item) => cleanSlug(item.manga_slug) !== clean)
+    );
+  };
+
   const recentHistory = Object.values(historyMap).sort(
     (a, b) => new Date(b.updated_at) - new Date(a.updated_at)
   );
@@ -320,12 +402,17 @@ export function LibraryProvider({ children }) {
         preferences,
         loadingLibrary,
         guestLimit: GUEST_BOOKMARK_LIMIT,
+        announcement,
+        featuredManga,
         saveBookmark,
         removeBookmark,
         removeHistoryItem,
         updateReadingProgress,
         markChapterCompleted,
         updatePreferences,
+        saveAnnouncement,
+        pinFeaturedManga,
+        unpinFeaturedManga,
       }}
     >
       {children}

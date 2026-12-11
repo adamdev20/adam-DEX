@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import AdminBadge from '../components/AdminBadge';
 import AvatarBox from '../components/AvatarBox';
 import { useAuth } from '../context/AuthContext';
 import { useLibrary } from '../context/LibraryContext';
@@ -7,6 +8,7 @@ export default function ProfilePage({ onNavigate }) {
   const {
     user,
     profile,
+    isAdmin,
     loadingAuth,
     setAuthModalOpen,
     updateUsername,
@@ -114,6 +116,32 @@ export default function ProfilePage({ onNavigate }) {
         </div>
       )}
 
+      {isAdmin && (
+        <div className="rounded-xl border border-white/25 bg-[#15151B] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <AdminBadge />
+              <span className="font-sans text-xs font-semibold text-white">
+                Hak Akses Administrator Aktif
+              </span>
+            </div>
+            <p className="font-sans text-xs text-[#8E8E98]">
+              Broadcast banner global, pin rekomendasi komik, turbo preload chapter, & moderasi leaderboard.
+            </p>
+          </div>
+          <a
+            href="#/admin"
+            onClick={(e) => {
+              e.preventDefault();
+              onNavigate('#/admin');
+            }}
+            className="px-4 py-2 rounded-lg bg-white text-[#0A0A0B] font-sans text-xs font-semibold shrink-0 text-center"
+          >
+            Buka Admin Console →
+          </a>
+        </div>
+      )}
+
       <section className="rounded-xl border border-white/10 bg-[#121216] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
         <div className="flex items-center gap-4">
           <AvatarBox
@@ -122,8 +150,9 @@ export default function ProfilePage({ onNavigate }) {
             sizeClass="w-16 h-16 sm:w-20 sm:h-20 text-xl"
           />
           <div className="space-y-2">
-            <div className="font-mono text-base sm:text-lg font-bold text-white">
-              @{profile?.username || 'reader'}
+            <div className="flex items-center gap-2 font-mono text-base sm:text-lg font-bold text-white">
+              <span>@{profile?.username || 'reader'}</span>
+              {isAdmin && <AdminBadge />}
             </div>
             <input
               ref={fileInputRef}
