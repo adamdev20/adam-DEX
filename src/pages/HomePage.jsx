@@ -13,7 +13,7 @@ import {
 } from '../lib/mangaApi';
 
 const TABS = [
-  { id: 'latest', label: 'Terbaru' },
+  { id: 'latest', label: 'Update Terbaru' },
   { id: 'popular', label: 'Populer' },
   { id: 'manhwa', label: 'Manhwa' },
   { id: 'manhua', label: 'Manhua' },
@@ -100,12 +100,12 @@ export default function HomePage({ searchQuery, onNavigate, lang }) {
   const isSearching = Boolean(debouncedSearch.trim());
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-7">
       {/* Strip Lanjut Baca */}
       {!isSearching && recentHistory.length > 0 && (
-        <section className="mb-10">
+        <section className="mb-8">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="font-mono text-xs uppercase tracking-widest text-[#666666]">
+            <h2 className="font-sans text-xs font-semibold uppercase tracking-wider text-[#8E8E98]">
               Lanjut Baca
             </h2>
             <a
@@ -114,20 +114,20 @@ export default function HomePage({ searchQuery, onNavigate, lang }) {
                 e.preventDefault();
                 onNavigate('#/library');
               }}
-              className="font-mono text-xs underline underline-offset-4 hover:bg-[#FFE600] px-1"
+              className="font-sans text-xs text-[#8E8E98] hover:text-white transition-colors"
             >
-              Semua Riwayat →
+              Lihat semua →
             </a>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {recentHistory.slice(0, 3).map((item) => {
               const ep = cleanSlug(item.last_chapter_endpoint);
               const slug = cleanSlug(item.manga_slug);
               return (
                 <div
                   key={slug}
-                  className="border-[1.5px] border-[#111111] bg-white p-3 flex items-center gap-3"
+                  className="rounded-lg border border-white/[0.08] bg-[#121216] hover:border-white/20 p-3 flex items-center gap-3 transition-colors"
                 >
                   <a
                     href={`#/manga/${encodeURIComponent(slug)}`}
@@ -135,7 +135,7 @@ export default function HomePage({ searchQuery, onNavigate, lang }) {
                       e.preventDefault();
                       onNavigate(`#/manga/${encodeURIComponent(slug)}`);
                     }}
-                    className="w-12 h-16 shrink-0 border border-[#111111] bg-[#EAE6DF] overflow-hidden"
+                    className="w-12 h-16 shrink-0 rounded border border-white/10 bg-[#19191F] overflow-hidden"
                   >
                     {item.manga_thumb && (
                       <img
@@ -153,12 +153,12 @@ export default function HomePage({ searchQuery, onNavigate, lang }) {
                         e.preventDefault();
                         onNavigate(`#/manga/${encodeURIComponent(slug)}`);
                       }}
-                      className="font-sans text-sm font-bold truncate block hover:underline"
+                      className="font-sans text-sm font-semibold text-white truncate block hover:underline"
                     >
                       {item.manga_title}
                     </a>
-                    <div className="font-mono text-xs text-[#666666] truncate mt-0.5">
-                      {item.last_chapter_title} ({item.scroll_percent || 0}%)
+                    <div className="font-mono text-xs text-[#8E8E98] truncate mt-0.5">
+                      {item.last_chapter_title} · {item.scroll_percent || 0}%
                     </div>
                     <a
                       href={`#/read/${encodeURIComponent(ep)}?manga=${encodeURIComponent(slug)}`}
@@ -168,9 +168,9 @@ export default function HomePage({ searchQuery, onNavigate, lang }) {
                           `#/read/${encodeURIComponent(ep)}?manga=${encodeURIComponent(slug)}`
                         );
                       }}
-                      className="inline-block mt-1.5 px-2 py-0.5 bg-[#FFE600] border border-[#111111] font-mono text-[11px] font-medium hover:bg-[#111111] hover:text-[#F6F6F4] transition-colors"
+                      className="inline-flex items-center gap-1 mt-2 px-2.5 py-1 rounded bg-white text-[#0A0A0B] hover:bg-white/90 font-sans text-[11px] font-semibold transition-colors"
                     >
-                      Resume →
+                      Lanjut baca →
                     </a>
                   </div>
                 </div>
@@ -180,14 +180,15 @@ export default function HomePage({ searchQuery, onNavigate, lang }) {
         </section>
       )}
 
-      {/* Filter & Category Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b-[1.5px] border-[#111111] pb-4 mb-6">
+      {/* Filter & Category Controls (Horizontal Scrollable on Mobile) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/[0.08] pb-4 mb-6">
         {isSearching ? (
-          <div className="font-mono text-sm">
-            Hasil pencarian: <span className="font-bold">"{debouncedSearch}"</span>
+          <div className="font-sans text-sm text-[#8E8E98]">
+            Hasil pencarian untuk{' '}
+            <span className="font-semibold text-white">"{debouncedSearch}"</span>
           </div>
         ) : (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
             {TABS.map((tab) => {
               const active = !selectedGenre && activeTab === tab.id;
               return (
@@ -195,10 +196,10 @@ export default function HomePage({ searchQuery, onNavigate, lang }) {
                   key={tab.id}
                   type="button"
                   onClick={() => handleTabChange(tab.id)}
-                  className={`px-3 py-1.5 font-mono text-xs font-medium border-[1.5px] border-[#111111] transition-colors cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-md font-sans text-xs font-medium shrink-0 transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[#FFE600] shadow-brutal-sm'
-                      : 'bg-white hover:bg-[#FFE600]/40'
+                      ? 'bg-white text-[#0A0A0B] font-semibold'
+                      : 'bg-[#121216] text-[#8E8E98] border border-white/[0.08] hover:text-white hover:border-white/20'
                   }`}
                 >
                   {tab.label}
@@ -210,15 +211,15 @@ export default function HomePage({ searchQuery, onNavigate, lang }) {
 
         {/* Genre Dropdown */}
         {!isSearching && genres.length > 0 && (
-          <div className="flex items-center gap-2">
-            <label htmlFor="genre-select" className="font-mono text-xs text-[#666666]">
-              Genre:
+          <div className="flex items-center justify-between sm:justify-end gap-2">
+            <label htmlFor="genre-select" className="font-sans text-xs text-[#8E8E98]">
+              Genre
             </label>
             <select
               id="genre-select"
               value={selectedGenre}
               onChange={handleGenreChange}
-              className="bg-white border-[1.5px] border-[#111111] px-2.5 py-1.5 font-mono text-xs focus:outline-none"
+              className="flex-1 sm:flex-initial bg-[#121216] border border-white/10 focus:border-white/30 rounded-md px-2.5 py-1.5 font-sans text-xs text-white focus:outline-none"
             >
               <option value="">Semua Genre</option>
               {genres.map((g) => {
@@ -236,34 +237,34 @@ export default function HomePage({ searchQuery, onNavigate, lang }) {
 
       {/* Error State */}
       {error && (
-        <div className="border-[1.5px] border-[#111111] bg-[#FFE600] p-5 mb-6 font-mono text-xs sm:text-sm">
-          <div className="font-bold mb-1">Koneksi API Bermasalah</div>
-          <div>{error}</div>
+        <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 mb-6 font-sans text-xs sm:text-sm text-red-200">
+          <div className="font-semibold mb-0.5">Gagal Memuat Katalog</div>
+          <div className="opacity-85">{error}</div>
         </div>
       )}
 
-      {/* Manga Grid */}
+      {/* Responsive Manga Grid */}
       {loading ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
           {Array.from({ length: 10 }).map((_, idx) => (
             <div
               key={idx}
-              className="border-[1.5px] border-[#111111]/20 bg-white animate-pulse"
+              className="rounded-lg border border-white/[0.06] bg-[#121216] overflow-hidden animate-pulse"
             >
-              <div className="aspect-[2/3] bg-[#EAE6DF]" />
-              <div className="p-3 space-y-2">
-                <div className="h-4 bg-[#EAE6DF] w-4/5" />
-                <div className="h-3 bg-[#EAE6DF] w-1/2" />
+              <div className="aspect-[2/3] bg-[#19191F]" />
+              <div className="p-3 space-y-2.5">
+                <div className="h-3.5 bg-[#19191F] rounded w-4/5" />
+                <div className="h-3 bg-[#19191F] rounded w-1/2" />
               </div>
             </div>
           ))}
         </div>
       ) : mangaList.length === 0 && !error ? (
-        <div className="border-[1.5px] border-[#111111] bg-white p-10 text-center font-mono text-sm text-[#666666]">
+        <div className="rounded-lg border border-white/[0.08] bg-[#121216] p-10 sm:p-12 text-center font-sans text-sm text-[#8E8E98]">
           Tidak ada komik Bahasa {lang === 'id' ? 'Indonesia' : 'Inggris'} yang ditemukan.
         </div>
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
           {mangaList.map((item, idx) => (
             <MangaCard
               key={`${item.endpoint || item.title}-${idx}`}
@@ -276,7 +277,7 @@ export default function HomePage({ searchQuery, onNavigate, lang }) {
 
       {/* Pagination */}
       {!isSearching && !loading && mangaList.length > 0 && (
-        <div className="mt-10 pt-6 border-t-[1.5px] border-[#111111] flex items-center justify-between font-mono text-xs">
+        <div className="mt-8 sm:mt-10 pt-5 border-t border-white/[0.08] flex items-center justify-between font-mono text-xs">
           <button
             type="button"
             disabled={page <= 1}
@@ -284,12 +285,12 @@ export default function HomePage({ searchQuery, onNavigate, lang }) {
               setPage((p) => Math.max(1, p - 1));
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="px-4 py-2 border-[1.5px] border-[#111111] bg-white hover:bg-[#FFE600] disabled:opacity-40 disabled:pointer-events-none"
+            className="px-3.5 sm:px-4 py-2 rounded-md border border-white/15 bg-[#121216] text-white hover:border-white/35 disabled:opacity-35 disabled:pointer-events-none transition-colors"
           >
-            ← Prev Page
+            ← Prev
           </button>
 
-          <span className="font-bold">PAGE {page}</span>
+          <span className="text-[#8E8E98]">Halaman {page}</span>
 
           <button
             type="button"
@@ -297,9 +298,9 @@ export default function HomePage({ searchQuery, onNavigate, lang }) {
               setPage((p) => p + 1);
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="px-4 py-2 border-[1.5px] border-[#111111] bg-white hover:bg-[#FFE600]"
+            className="px-3.5 sm:px-4 py-2 rounded-md border border-white/15 bg-[#121216] text-white hover:border-white/35 transition-colors"
           >
-            Next Page →
+            Next →
           </button>
         </div>
       )}

@@ -1,23 +1,31 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLibrary } from '../context/LibraryContext';
-import { cleanSlug, getChapterPages, getMangaDetail, proxyImageUrl } from '../lib/mangaApi';
+import { cleanSlug, getChapterPages, getMangaDetail } from '../lib/mangaApi';
 
-function PageImage({ src, pageNumber }) {
-  const [failed, setFailed] = useState(false);
+function PageImage({ src, saverSrc, proxyFallbackSrc, dataSaverMode, pageNumber }) {
+  // Stage 0: Direct MangaDex @Home (HD atau Data-Saver sesuai preferensi)
+  // Stage 1: Fallback via /api/img proxy (data-saver) jika ISP memblokir node @Home
+  // Stage 2: Tombol muat ulang manual
+  const [stage, setStage] = useState(0);
   const [retryKey, setRetryKey] = useState(0);
 
-  if (failed) {
+  useEffect(() => {
+    setStage(0);
+    setRetryKey(0);
+  }, [src, dataSaverMode]);
+
+  if (stage >= 2) {
     return (
-      <div className="w-full py-16 px-4 border border-white/20 bg-[#1A1A1A] text-center font-mono text-xs text-white/80 space-y-3">
+      <div className="w-full py-14 px-4 border-y border-white/10 bg-[#141418] text-center font-sans text-xs text-white/80 space-y-3">
         <div>Halaman {pageNumber} gagal dimuat dari server gambar.</div>
         <button
           type="button"
           onClick={() => {
-            setFailed(false);
+            setStage(0);
             setRetryKey((k) => k + 1);
           }}
-          className="px-3 py-1.5 bg-[#FFE600] text-[#111111] font-bold"
+          className="px-3.5 py-1.5 rounded-md bg-white text-[#0A0A0B] font-semibold"
         >
           Muat Ulang Halaman {pageNumber}
         </button>
@@ -25,13 +33,17 @@ function PageImage({ src, pageNumber }) {
     );
   }
 
+  const primarySrc = dataSaverMode ? saverSrc || src : src;
+  const activeSrc = stage === 0 ? primarySrc : proxyFallbackSrc || primarySrc;
+
   return (
     <img
-      key={retryKey}
-      src={proxyImageUrl(src)}
-      alt={`Page ${pageNumber}`}
-      loading={pageNumber <= 3 ? 'eager' : 'lazy'}
-      onError={() => setFailed(true)}
+      key={`${stage}-${retryKey}-${dataSaverMode ? 'ds' : 'hd'}`}
+      src={activeSrc}
+      alt={`Halaman ${pageNumber}`}
+      loading={pageNumber <= 4 ? 'eager' : 'lazy'}
+      referrerPolicy="no-referrer"
+      onError={() => setStage((s) => s + 1)}
       className="w-full h-auto block select-none"
     />
   );
@@ -47,15 +59,10 @@ export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, 
   } = useLibrary();
 
   const cleanEp = cleanSlug(chapterEndpoint);
-  const inferredMangaSlug = useMemo(() => {
-    if (mangaSlugParam) return cleanSlug(mangaSlugParam);
-    const match = cleanEp.match(/^(.*?)-chapter-/i);
-    return match ? match[1] : '';
-  }, [mangaSlugParam, cleanEp]);
 
   const [chapterData, setChapterData] = useState(null);
   const [mangaMeta, setMangaMeta] = useState({
-    mangaTitle: inferredMangaSlug,
+    mangaTitle: '',
     mangaThumb: '',
     chapters: [],
   });
@@ -66,11 +73,23 @@ export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, 
 
   const completedTriggeredRef = useRef(false);
   const lastSavedPctRef = useRef(0);
+  const lastScrollYRef = useRef(0);
+
+  // Gunakan parameter URL atau manga_id langsung dari respons chapter MangaDex
+  const resolvedMangaSlug = useMemo(() => {
+    if (mangaSlugParam) return cleanSlug(mangaSlugParam);
+    if (chapterData?.manga_id) return cleanSlug(chapterData.manga_id);
+    return '';
+  }, [mangaSlugParam, chapterData?.manga_id]);
+
+  const effectiveLang = chapterData?.translated_lang || lang;
 
   useEffect(() => {
     completedTriggeredRef.current = false;
     lastSavedPctRef.current = 0;
+    lastScrollYRef.current = 0;
     setScrollPct(0);
+    setHudVisible(true);
     window.scrollTo({ top: 0 });
   }, [cleanEp]);
 
@@ -98,11 +117,13 @@ export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, 
   }, [cleanEp]);
 
   useEffect(() => {
-    if (!inferredMangaSlug) return;
+    if (!resolvedMangaSlug) return;
     let active = true;
 
     try {
-      const cached = sessionStorage.getItem(`chapters_${inferredMangaSlug}_${lang}`);
+      const cached = sessionStorage.getItem(
+        `chapters_${resolvedMangaSlug}_${effectiveLang}`
+      );
       if (cached) {
         const parsed = JSON.parse(cached);
         setMangaMeta(parsed);
@@ -110,7 +131,7 @@ export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, 
       }
     } catch {}
 
-    getMangaDetail(inferredMangaSlug, lang)
+    getMangaDetail(resolvedMangaSlug, effectiveLang)
       .then((detail) => {
         if (!active || !detail) return;
         const meta = {
@@ -121,7 +142,7 @@ export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, 
         setMangaMeta(meta);
         try {
           sessionStorage.setItem(
-            `chapters_${inferredMangaSlug}_${lang}`,
+            `chapters_${resolvedMangaSlug}_${effectiveLang}`,
             JSON.stringify(meta)
           );
         } catch {}
@@ -131,8 +152,10 @@ export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, 
     return () => {
       active = false;
     };
-  }, [inferredMangaSlug, lang]);
+  }, [resolvedMangaSlug, effectiveLang]);
 
+  // Smart Prev/Next: lompat ke nomor chapter berbeda berikutnya/sebelumnya
+  // (mengutamakan grup scanlation yang sama jika tersedia)
   const { prevChapter, nextChapter } = useMemo(() => {
     const list = mangaMeta.chapters || [];
     const currentIndex = list.findIndex(
@@ -140,42 +163,78 @@ export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, 
     );
     if (currentIndex === -1) return { prevChapter: null, nextChapter: null };
 
-    return {
-      nextChapter: currentIndex > 0 ? list[currentIndex - 1] : null,
-      prevChapter: currentIndex < list.length - 1 ? list[currentIndex + 1] : null,
-    };
+    const current = list[currentIndex];
+    const currentNum = String(current.chapter_num ?? '');
+    const currentGroup = current.group_name || '';
+
+    // List berurutan descending (Ch. terbaru di index 0, Ch. 1 di index terakhir)
+    const newerCandidates = list
+      .slice(0, currentIndex)
+      .filter((ch) => String(ch.chapter_num ?? '') !== currentNum);
+    let next = null;
+    if (newerCandidates.length > 0) {
+      const nearestNextNum = String(
+        newerCandidates[newerCandidates.length - 1].chapter_num ?? ''
+      );
+      const sameNumGroup = newerCandidates.filter(
+        (ch) => String(ch.chapter_num ?? '') === nearestNextNum
+      );
+      next =
+        sameNumGroup.find((ch) => ch.group_name === currentGroup) ||
+        sameNumGroup[0];
+    }
+
+    const olderCandidates = list
+      .slice(currentIndex + 1)
+      .filter((ch) => String(ch.chapter_num ?? '') !== currentNum);
+    let prev = null;
+    if (olderCandidates.length > 0) {
+      const nearestPrevNum = String(olderCandidates[0].chapter_num ?? '');
+      const sameNumGroup = olderCandidates.filter(
+        (ch) => String(ch.chapter_num ?? '') === nearestPrevNum
+      );
+      prev =
+        sameNumGroup.find((ch) => ch.group_name === currentGroup) ||
+        sameNumGroup[0];
+    }
+
+    return { prevChapter: prev, nextChapter: next };
   }, [mangaMeta.chapters, cleanEp]);
 
-  const goToChapter = useCallback(
-    (ch) => {
-      if (!ch) return;
-      const targetEp = cleanSlug(ch.chapter_endpoint);
-      const query = inferredMangaSlug
-        ? `?manga=${encodeURIComponent(inferredMangaSlug)}`
+  const goToChapterEndpoint = useCallback(
+    (targetEndpoint) => {
+      if (!targetEndpoint) return;
+      const targetEp = cleanSlug(targetEndpoint);
+      const query = resolvedMangaSlug
+        ? `?manga=${encodeURIComponent(resolvedMangaSlug)}`
         : '';
       onNavigate(`#/read/${encodeURIComponent(targetEp)}${query}`);
     },
-    [inferredMangaSlug, onNavigate]
+    [resolvedMangaSlug, onNavigate]
   );
 
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
-      if (e.key === 'ArrowLeft' && prevChapter) goToChapter(prevChapter);
-      if (e.key === 'ArrowRight' && nextChapter) goToChapter(nextChapter);
+      if (e.key === 'ArrowLeft' && prevChapter) {
+        goToChapterEndpoint(prevChapter.chapter_endpoint);
+      }
+      if (e.key === 'ArrowRight' && nextChapter) {
+        goToChapterEndpoint(nextChapter.chapter_endpoint);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [prevChapter, nextChapter, goToChapter]);
+  }, [prevChapter, nextChapter, goToChapterEndpoint]);
 
   useEffect(() => {
     if (!chapterData) return;
 
     const chapterTitle = chapterData.chapter_name || cleanEp;
 
-    if (inferredMangaSlug) {
+    if (resolvedMangaSlug) {
       updateReadingProgress({
-        mangaSlug: inferredMangaSlug,
+        mangaSlug: resolvedMangaSlug,
         mangaTitle: mangaMeta.mangaTitle,
         mangaThumb: mangaMeta.mangaThumb,
         chapterEndpoint: cleanEp,
@@ -191,10 +250,21 @@ export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, 
       const pct = maxScroll <= 0 ? 100 : Math.round((scrollTop / maxScroll) * 100);
       setScrollPct(pct);
 
-      if (inferredMangaSlug && Math.abs(pct - lastSavedPctRef.current) >= 15) {
+      // Auto-hide HUD saat scroll ke bawah jauh, muncul kembali saat scroll ke atas
+      const delta = scrollTop - lastScrollYRef.current;
+      if (scrollTop < 80 || pct >= 96) {
+        setHudVisible(true);
+      } else if (delta > 28) {
+        setHudVisible(false);
+      } else if (delta < -28) {
+        setHudVisible(true);
+      }
+      lastScrollYRef.current = scrollTop;
+
+      if (resolvedMangaSlug && Math.abs(pct - lastSavedPctRef.current) >= 15) {
         lastSavedPctRef.current = pct;
         updateReadingProgress({
-          mangaSlug: inferredMangaSlug,
+          mangaSlug: resolvedMangaSlug,
           mangaTitle: mangaMeta.mangaTitle,
           mangaThumb: mangaMeta.mangaThumb,
           chapterEndpoint: cleanEp,
@@ -203,10 +273,10 @@ export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, 
         });
       }
 
-      if (pct >= 85 && !completedTriggeredRef.current && inferredMangaSlug) {
+      if (pct >= 85 && !completedTriggeredRef.current && resolvedMangaSlug) {
         completedTriggeredRef.current = true;
         markChapterCompleted({
-          mangaSlug: inferredMangaSlug,
+          mangaSlug: resolvedMangaSlug,
           mangaTitle: mangaMeta.mangaTitle,
           mangaThumb: mangaMeta.mangaThumb,
           chapterEndpoint: cleanEp,
@@ -220,7 +290,7 @@ export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, 
   }, [
     chapterData,
     cleanEp,
-    inferredMangaSlug,
+    resolvedMangaSlug,
     mangaMeta.mangaTitle,
     mangaMeta.mangaThumb,
     updateReadingProgress,
@@ -232,8 +302,8 @@ export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, 
     preferences.reader_width === 'fit'
       ? 'max-w-full'
       : preferences.reader_width === '1000px'
-      ? 'max-w-[1000px]'
-      : 'max-w-[800px]';
+      ? 'max-w-[960px]'
+      : 'max-w-[760px]';
 
   const pages = Array.isArray(chapterData?.chapter_image)
     ? chapterData.chapter_image
@@ -242,45 +312,87 @@ export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, 
   return (
     <div
       className={`min-h-screen w-full transition-colors ${
-        isDark ? 'bg-[#0D0D0D] text-[#F6F6F4]' : 'bg-[#F6F6F4] text-[#111111]'
+        isDark ? 'bg-[#09090B] text-[#F4F4F6]' : 'bg-[#F4F4F2] text-[#111111]'
       }`}
     >
+      {/* Compact Single-Row Responsive HUD */}
       <header
-        className={`sticky top-0 z-40 border-b-[1.5px] transition-transform duration-150 ${
+        className={`sticky top-0 z-40 border-b backdrop-blur-md transition-transform duration-200 ${
           hudVisible ? 'translate-y-0' : '-translate-y-full'
         } ${
           isDark
-            ? 'bg-[#111111] border-white/20 text-[#F6F6F4]'
-            : 'bg-[#F6F6F4] border-[#111111] text-[#111111]'
+            ? 'bg-[#0E0E12]/92 border-white/10 text-[#F4F4F6]'
+            : 'bg-[#F4F4F2]/92 border-black/10 text-[#111111]'
         }`}
       >
-        <div className="max-w-5xl mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="max-w-5xl mx-auto px-3 sm:px-4 py-2 flex items-center justify-between gap-2">
+          {/* Left: Back + Chapter Selector */}
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <a
               href={
-                inferredMangaSlug
-                  ? `#/manga/${encodeURIComponent(inferredMangaSlug)}`
+                resolvedMangaSlug
+                  ? `#/manga/${encodeURIComponent(resolvedMangaSlug)}`
                   : '#/'
               }
               onClick={(e) => {
                 e.preventDefault();
                 onNavigate(
-                  inferredMangaSlug
-                    ? `#/manga/${encodeURIComponent(inferredMangaSlug)}`
+                  resolvedMangaSlug
+                    ? `#/manga/${encodeURIComponent(resolvedMangaSlug)}`
                     : '#/'
                 );
               }}
-              className="px-2.5 py-1 border border-current font-mono text-xs hover:bg-[#FFE600] hover:text-[#111111] shrink-0"
+              className="px-2.5 py-1 rounded-md border border-current/20 font-sans text-xs font-medium hover:bg-white hover:text-[#0A0A0B] shrink-0 transition-colors"
             >
               ← Detail
             </a>
-            <div className="truncate font-mono text-xs sm:text-sm font-medium">
-              {chapterData?.chapter_name || cleanEp}
-            </div>
+
+            {mangaMeta.chapters.length > 0 ? (
+              <select
+                aria-label="Pilih Chapter"
+                value={cleanEp}
+                onChange={(e) => goToChapterEndpoint(e.target.value)}
+                className={`min-w-0 max-w-[165px] sm:max-w-xs truncate px-2 py-1 rounded-md border border-current/20 bg-transparent font-sans text-xs font-medium focus:outline-none ${
+                  isDark ? 'text-[#F4F4F6]' : 'text-[#111111]'
+                }`}
+              >
+                {mangaMeta.chapters.map((ch) => (
+                  <option
+                    key={ch.chapter_endpoint}
+                    value={cleanSlug(ch.chapter_endpoint)}
+                    className="text-[#111111]"
+                  >
+                    {ch.chapter_title}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <div className="truncate font-sans text-xs sm:text-sm font-medium">
+                {chapterData?.chapter_name || cleanEp}
+              </div>
+            )}
           </div>
 
-          <div className="flex items-center gap-1.5 font-mono text-xs">
-            <span className="px-2 py-1 opacity-70">{scrollPct}%</span>
+          {/* Right: Progress + Quality + Width (Desktop) + Theme */}
+          <div className="flex items-center gap-1.5 font-mono text-[11px] shrink-0">
+            <span className="px-1.5 py-1 opacity-65 hidden sm:inline">
+              {scrollPct}%
+            </span>
+
+            <button
+              type="button"
+              onClick={() =>
+                updatePreferences({ data_saver: !preferences.data_saver })
+              }
+              title="Toggle Kualitas HD / Hemat Kuota"
+              className={`px-2 py-1 rounded-md border transition-colors ${
+                preferences.data_saver
+                  ? 'bg-white text-[#0A0A0B] border-white font-semibold'
+                  : 'border-current/20 opacity-85 hover:opacity-100'
+              }`}
+            >
+              {preferences.data_saver ? 'Lite' : 'HD'}
+            </button>
 
             <select
               aria-label="Lebar Halaman"
@@ -288,18 +400,18 @@ export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, 
               onChange={(e) =>
                 updatePreferences({ reader_width: e.target.value })
               }
-              className={`px-2 py-1 border border-current bg-transparent ${
-                isDark ? 'text-[#F6F6F4]' : 'text-[#111111]'
+              className={`hidden md:block px-2 py-1 rounded-md border border-current/20 bg-transparent ${
+                isDark ? 'text-[#F4F4F6]' : 'text-[#111111]'
               }`}
             >
               <option value="800px" className="text-[#111111]">
-                800px
+                760px
               </option>
               <option value="1000px" className="text-[#111111]">
-                1000px
+                960px
               </option>
               <option value="fit" className="text-[#111111]">
-                Full Width
+                Full
               </option>
             </select>
 
@@ -310,9 +422,9 @@ export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, 
                   reader_theme: isDark ? 'paper' : 'dark',
                 })
               }
-              className="px-2.5 py-1 border border-current hover:bg-[#FFE600] hover:text-[#111111]"
+              className="px-2 py-1 rounded-md border border-current/20 hover:bg-white hover:text-[#0A0A0B] transition-colors"
             >
-              {isDark ? 'Paper' : 'Dark'}
+              {isDark ? 'Light' : 'Dark'}
             </button>
           </div>
         </div>
@@ -323,15 +435,15 @@ export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, 
         className={`mx-auto ${widthClass} min-h-[75vh] flex flex-col items-center`}
       >
         {loading ? (
-          <div className="py-24 font-mono text-xs uppercase tracking-widest opacity-75">
+          <div className="py-28 font-sans text-xs tracking-wide opacity-70">
             Memuat halaman chapter...
           </div>
         ) : error ? (
-          <div className="my-12 mx-4 p-5 border-[1.5px] border-[#111111] bg-[#FFE600] text-[#111111] font-mono text-xs sm:text-sm">
+          <div className="my-12 mx-4 p-5 rounded-lg border border-red-500/30 bg-red-500/10 text-red-200 font-sans text-xs sm:text-sm">
             {error}
           </div>
         ) : pages.length === 0 ? (
-          <div className="py-24 font-mono text-xs opacity-75">
+          <div className="py-28 font-sans text-xs opacity-70">
             Tidak ada gambar ditemukan untuk chapter ini.
           </div>
         ) : (
@@ -340,6 +452,9 @@ export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, 
               <PageImage
                 key={`${p.chapter_image_link}-${idx}`}
                 src={p.chapter_image_link}
+                saverSrc={p.saver_direct_link}
+                proxyFallbackSrc={p.proxy_fallback_link}
+                dataSaverMode={Boolean(preferences.data_saver)}
                 pageNumber={p.image_number || idx + 1}
               />
             ))}
@@ -348,51 +463,51 @@ export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, 
       </main>
 
       <footer
-        className={`border-t-[1.5px] py-8 px-4 ${
+        className={`border-t py-7 px-4 ${
           isDark
-            ? 'bg-[#111111] border-white/20 text-[#F6F6F4]'
-            : 'bg-[#F6F6F4] border-[#111111] text-[#111111]'
+            ? 'bg-[#0E0E12] border-white/10 text-[#F4F4F6]'
+            : 'bg-[#F4F4F2] border-black/10 text-[#111111]'
         }`}
       >
-        <div className="max-w-2xl mx-auto space-y-5">
+        <div className="max-w-xl mx-auto space-y-4">
           {!user && (
-            <div className="p-3 border border-current/40 flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
+            <div className="p-3.5 rounded-lg border border-current/15 flex flex-wrap items-center justify-between gap-2 font-sans text-xs">
               <span>Login agar chapter yang dibaca masuk ke skor Leaderboard.</span>
               <button
                 type="button"
                 onClick={() => setAuthModalOpen(true)}
-                className="px-2.5 py-1 bg-[#FFE600] text-[#111111] font-bold"
+                className="px-3 py-1.5 rounded-md bg-white text-[#0A0A0B] font-semibold"
               >
                 Sign In
               </button>
             </div>
           )}
 
-          <div className="grid grid-cols-3 gap-3 font-mono text-xs">
+          <div className="grid grid-cols-3 gap-2.5 sm:gap-3 font-sans text-xs font-medium">
             <button
               type="button"
               disabled={!prevChapter}
-              onClick={() => goToChapter(prevChapter)}
-              className="py-3 px-3 border-[1.5px] border-current hover:bg-[#FFE600] hover:text-[#111111] disabled:opacity-30 disabled:pointer-events-none"
+              onClick={() => goToChapterEndpoint(prevChapter.chapter_endpoint)}
+              className="py-2.5 px-2 sm:px-3 rounded-lg border border-current/20 hover:bg-white hover:text-[#0A0A0B] disabled:opacity-30 disabled:pointer-events-none transition-colors truncate"
             >
-              ← Prev Ch
+              ← Prev
             </button>
 
             <a
               href={
-                inferredMangaSlug
-                  ? `#/manga/${encodeURIComponent(inferredMangaSlug)}`
+                resolvedMangaSlug
+                  ? `#/manga/${encodeURIComponent(resolvedMangaSlug)}`
                   : '#/'
               }
               onClick={(e) => {
                 e.preventDefault();
                 onNavigate(
-                  inferredMangaSlug
-                    ? `#/manga/${encodeURIComponent(inferredMangaSlug)}`
+                  resolvedMangaSlug
+                    ? `#/manga/${encodeURIComponent(resolvedMangaSlug)}`
                     : '#/'
                 );
               }}
-              className="py-3 px-3 border-[1.5px] border-current text-center hover:bg-[#FFE600] hover:text-[#111111]"
+              className="py-2.5 px-2 sm:px-3 rounded-lg border border-current/20 text-center hover:bg-white hover:text-[#0A0A0B] transition-colors truncate"
             >
               Chapters
             </a>
@@ -400,10 +515,10 @@ export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, 
             <button
               type="button"
               disabled={!nextChapter}
-              onClick={() => goToChapter(nextChapter)}
-              className="py-3 px-3 border-[1.5px] border-current bg-[#FFE600] text-[#111111] font-bold hover:opacity-90 disabled:opacity-30 disabled:pointer-events-none"
+              onClick={() => goToChapterEndpoint(nextChapter.chapter_endpoint)}
+              className="py-2.5 px-2 sm:px-3 rounded-lg bg-white text-[#0A0A0B] font-semibold hover:bg-white/90 disabled:opacity-30 disabled:pointer-events-none transition-colors truncate"
             >
-              Next Ch →
+              Next →
             </button>
           </div>
         </div>

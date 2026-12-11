@@ -30,7 +30,7 @@ export default function ProfilePage({ onNavigate }) {
 
   if (loadingAuth) {
     return (
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 font-mono text-xs text-[#666666]">
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 font-sans text-xs text-[#8E8E98]">
         Memuat profil...
       </div>
     );
@@ -38,18 +38,18 @@ export default function ProfilePage({ onNavigate }) {
 
   if (!user) {
     return (
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-12">
-        <div className="border-[1.5px] border-[#111111] bg-white shadow-brutal p-8 text-center space-y-4">
-          <h1 className="font-sans text-2xl font-bold">Account Required</h1>
-          <p className="font-sans text-sm text-[#666666] max-w-md mx-auto">
-            Login untuk mengatur custom @username, memasang foto profil, menyinkronkan library, dan tampil di Leaderboard.
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 sm:py-12">
+        <div className="rounded-xl border border-white/10 bg-[#121216] p-6 sm:p-8 text-center space-y-4">
+          <h1 className="font-sans text-xl font-bold text-white">Login Diperlukan</h1>
+          <p className="font-sans text-xs sm:text-sm text-[#8E8E98] max-w-md mx-auto">
+            Login ke adamDEX untuk mengatur custom @username, memasang foto profil, menyinkronkan library, dan tampil di Leaderboard.
           </p>
           <button
             type="button"
             onClick={() => setAuthModalOpen(true)}
-            className="px-5 py-2.5 bg-[#FFE600] border-[1.5px] border-[#111111] font-mono text-xs font-bold uppercase"
+            className="px-5 py-2.5 rounded-lg bg-white text-[#0A0A0B] font-sans text-xs font-semibold"
           >
-            Sign In / Register →
+            Sign In / Daftar →
           </button>
         </div>
       </div>
@@ -92,35 +92,37 @@ export default function ProfilePage({ onNavigate }) {
   };
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8 space-y-8">
-      <div className="flex items-baseline justify-between border-b-[1.5px] border-[#111111] pb-4">
-        <h1 className="font-sans text-2xl sm:text-3xl font-bold tracking-tight">
-          Profile Settings
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-5 sm:space-y-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-white/[0.08] pb-4">
+        <h1 className="font-sans text-2xl sm:text-3xl font-bold tracking-tight text-white">
+          Profil
         </h1>
-        <span className="font-mono text-xs text-[#666666] truncate max-w-[200px]">
+        <span className="font-mono text-xs text-[#8E8E98] truncate max-w-[220px]">
           {user.email}
         </span>
       </div>
 
       {feedback.text && (
         <div
-          className={`p-3.5 border-[1.5px] border-[#111111] font-mono text-xs ${
-            feedback.type === 'err' ? 'bg-[#FFE600]' : 'bg-white'
+          className={`p-3.5 rounded-lg border font-sans text-xs ${
+            feedback.type === 'err'
+              ? 'border-red-500/30 bg-red-500/10 text-red-200'
+              : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
           }`}
         >
           {feedback.text}
         </div>
       )}
 
-      <section className="border-[1.5px] border-[#111111] bg-white shadow-brutal p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+      <section className="rounded-xl border border-white/10 bg-[#121216] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
         <div className="flex items-center gap-4">
           <AvatarBox
             username={profile?.username}
             avatarUrl={profile?.avatar_url}
-            sizeClass="w-20 h-20 text-xl"
+            sizeClass="w-16 h-16 sm:w-20 sm:h-20 text-xl"
           />
           <div className="space-y-2">
-            <div className="font-mono text-lg font-bold">
+            <div className="font-mono text-base sm:text-lg font-bold text-white">
               @{profile?.username || 'reader'}
             </div>
             <input
@@ -134,92 +136,92 @@ export default function ProfilePage({ onNavigate }) {
               type="button"
               disabled={uploadingAvatar}
               onClick={() => fileInputRef.current?.click()}
-              className="px-3 py-1.5 bg-[#FFE600] hover:bg-[#111111] hover:text-[#F6F6F4] border-[1.5px] border-[#111111] font-mono text-xs font-medium transition-colors"
+              className="px-3 py-1.5 rounded-md bg-white/10 hover:bg-white/15 border border-white/15 font-sans text-xs font-medium text-white transition-colors"
             >
-              {uploadingAvatar ? 'Uploading...' : 'Ganti Foto Profil'}
+              {uploadingAvatar ? 'Mengunggah...' : 'Ganti Foto Profil'}
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-4 border-t sm:border-t-0 sm:border-l border-[#111111]/20 pt-4 sm:pt-0 sm:pl-6 font-mono text-center">
+        <div className="grid grid-cols-3 gap-4 border-t sm:border-t-0 sm:border-l border-white/10 pt-4 sm:pt-0 sm:pl-6 font-mono text-center">
           <div>
-            <div className="text-lg font-bold">
+            <div className="text-lg font-bold text-white">
               {profile?.chapters_read_count || 0}
             </div>
-            <div className="text-[11px] text-[#666666] uppercase">Chapters</div>
+            <div className="text-[11px] text-[#8E8E98]">Chapters</div>
           </div>
           <div>
-            <div className="text-lg font-bold">{bookmarks.length}</div>
-            <div className="text-[11px] text-[#666666] uppercase">Saved</div>
+            <div className="text-lg font-bold text-white">{bookmarks.length}</div>
+            <div className="text-[11px] text-[#8E8E98]">Saved</div>
           </div>
           <div>
-            <div className="text-lg font-bold">{recentHistory.length}</div>
-            <div className="text-[11px] text-[#666666] uppercase">Titles</div>
+            <div className="text-lg font-bold text-white">{recentHistory.length}</div>
+            <div className="text-[11px] text-[#8E8E98]">Titles</div>
           </div>
         </div>
       </section>
 
-      <section className="border-[1.5px] border-[#111111] bg-white p-6">
-        <h2 className="font-mono text-xs uppercase tracking-widest text-[#666666] mb-4">
-          Username (Leaderboard Identity)
+      <section className="rounded-xl border border-white/10 bg-[#121216] p-5 sm:p-6">
+        <h2 className="font-sans text-xs font-semibold uppercase tracking-wider text-[#8E8E98] mb-3.5">
+          Username (Identitas Leaderboard)
         </h2>
 
         <form onSubmit={handleUsernameSubmit} className="flex flex-col sm:flex-row gap-3">
-          <div className="flex-1 flex items-center border-[1.5px] border-[#111111] bg-[#F6F6F4] px-3">
-            <span className="font-mono text-sm text-[#666666] select-none">@</span>
+          <div className="flex-1 flex items-center rounded-lg border border-white/15 bg-[#0A0A0B] px-3">
+            <span className="font-mono text-sm text-[#8E8E98] select-none">@</span>
             <input
               type="text"
               required
               value={usernameInput}
               onChange={(e) => setUsernameInput(e.target.value.toLowerCase())}
               pattern="[a-z0-9_]{3,20}"
-              className="w-full bg-transparent py-2 pl-1 font-mono text-sm focus:outline-none"
+              className="w-full bg-transparent py-2 pl-1 font-mono text-sm text-white focus:outline-none"
             />
           </div>
           <button
             type="submit"
             disabled={savingUsername}
-            className="px-5 py-2 bg-[#111111] text-[#F6F6F4] hover:bg-[#FFE600] hover:text-[#111111] border-[1.5px] border-[#111111] font-mono text-xs font-bold uppercase transition-colors"
+            className="px-5 py-2.5 sm:py-2 rounded-lg bg-white text-[#0A0A0B] hover:bg-white/90 font-sans text-xs font-semibold transition-colors"
           >
-            {savingUsername ? 'Saving...' : 'Simpan Username'}
+            {savingUsername ? 'Menyimpan...' : 'Simpan Username'}
           </button>
         </form>
-        <p className="font-mono text-[11px] text-[#666666] mt-2">
+        <p className="font-sans text-xs text-[#6E6E78] mt-2">
           Gunakan 3–20 karakter huruf kecil (a-z), angka (0-9), atau underscore (_).
         </p>
       </section>
 
-      <section className="border-[1.5px] border-[#111111] bg-white p-6 space-y-4">
-        <h2 className="font-mono text-xs uppercase tracking-widest text-[#666666]">
-          Preferensi Reader (Cloud Synced)
+      <section className="rounded-xl border border-white/10 bg-[#121216] p-5 sm:p-6 space-y-4">
+        <h2 className="font-sans text-xs font-semibold uppercase tracking-wider text-[#8E8E98]">
+          Preferensi Reader
         </h2>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 font-mono text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 font-sans text-xs">
           <div>
-            <label className="block mb-1.5 text-[#666666]">Tema Halaman Baca</label>
+            <label className="block mb-1.5 text-[#8E8E98]">Tema Halaman Baca</label>
             <select
               value={preferences.reader_theme}
               onChange={(e) =>
                 updatePreferences({ reader_theme: e.target.value })
               }
-              className="w-full border-[1.5px] border-[#111111] bg-white px-3 py-2"
+              className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] px-3 py-2 text-white"
             >
-              <option value="dark">Dark (#0D0D0D)</option>
-              <option value="paper">Paper (#F6F6F4)</option>
+              <option value="dark">Dark Noir (#09090B)</option>
+              <option value="paper">Paper Light (#F4F4F2)</option>
             </select>
           </div>
 
           <div>
-            <label className="block mb-1.5 text-[#666666]">Lebar Gambar Komik</label>
+            <label className="block mb-1.5 text-[#8E8E98]">Lebar Gambar Komik (Desktop)</label>
             <select
               value={preferences.reader_width}
               onChange={(e) =>
                 updatePreferences({ reader_width: e.target.value })
               }
-              className="w-full border-[1.5px] border-[#111111] bg-white px-3 py-2"
+              className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] px-3 py-2 text-white"
             >
-              <option value="800px">Medium (800px)</option>
-              <option value="1000px">Wide (1000px)</option>
+              <option value="800px">Medium (760px)</option>
+              <option value="1000px">Wide (960px)</option>
               <option value="fit">Full Screen Width</option>
             </select>
           </div>
@@ -230,7 +232,7 @@ export default function ProfilePage({ onNavigate }) {
         <button
           type="button"
           onClick={handleLogout}
-          className="px-4 py-2 border-[1.5px] border-[#111111] bg-white hover:bg-[#111111] hover:text-[#F6F6F4] font-mono text-xs font-medium"
+          className="px-4 py-2 rounded-lg border border-white/15 bg-[#121216] hover:border-red-400/50 hover:text-red-300 font-sans text-xs font-medium text-[#8E8E98] transition-colors"
         >
           Sign Out
         </button>

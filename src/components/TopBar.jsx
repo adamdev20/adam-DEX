@@ -15,8 +15,8 @@ export default function TopBar({
   const { bookmarks } = useLibrary();
 
   const navItems = [
-    { label: 'Browse', path: '#/' },
-    { label: `Library (${bookmarks.length})`, path: '#/library' },
+    { label: 'Jelajah', path: '#/' },
+    { label: `Library${bookmarks.length ? ` (${bookmarks.length})` : ''}`, path: '#/library' },
     { label: 'Leaderboard', path: '#/leaderboard' },
   ];
 
@@ -26,143 +26,199 @@ export default function TopBar({
   };
 
   return (
-    <header className="sticky top-0 z-40 w-full bg-[#F6F6F4] border-b-[1.5px] border-[#111111]">
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-        {/* Left: Back to adamHub + Brand + Simple Language Switch */}
-        <div className="flex items-center gap-2.5 sm:gap-3">
-          <a
-            href="https://adamsnyder.my.id"
-            className="font-mono text-xs text-[#666666] hover:text-[#111111] border border-[#111111]/30 hover:border-[#111111] px-2 py-1 transition-colors"
-            title="Kembali ke adamHub"
-          >
-            ← hub
-          </a>
-          <a
-            href="#/"
-            onClick={(e) => {
-              e.preventDefault();
-              onNavigate('#/');
-            }}
-            className="font-sans text-xl sm:text-2xl font-bold tracking-tight"
-          >
-            reader
-          </a>
-
-          {/* Simple Language Toggle [ ID | EN ] */}
-          <div
-            role="group"
-            aria-label="Bahasa Chapter"
-            className="flex items-center border-[1.5px] border-[#111111] bg-white font-mono text-[11px] font-bold"
-          >
-            <button
-              type="button"
-              onClick={() => onLangChange('id')}
-              className={`px-2 py-0.5 transition-colors cursor-pointer ${
-                lang === 'id'
-                  ? 'bg-[#FFE600] text-[#111111]'
-                  : 'text-[#666666] hover:text-[#111111]'
-              }`}
-              title="Tampilkan Komik & Chapter Bahasa Indonesia"
+    <>
+      <header className="sticky top-0 z-40 w-full bg-[#0A0A0B]/92 backdrop-blur-md border-b border-white/[0.08]">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-2.5 sm:py-3 flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5 sm:gap-3">
+          {/* Left: Back to Hub + Brand adamDEX + Language Switch */}
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <a
+              href="https://adamsnyder.my.id"
+              className="font-mono text-[11px] text-[#8E8E98] hover:text-white border border-white/10 hover:border-white/25 rounded-md px-2 py-1 transition-colors"
+              title="Kembali ke adamHub"
             >
-              ID
-            </button>
-            <button
-              type="button"
-              onClick={() => onLangChange('en')}
-              className={`px-2 py-0.5 border-l-[1.5px] border-[#111111] transition-colors cursor-pointer ${
-                lang === 'en'
-                  ? 'bg-[#FFE600] text-[#111111]'
-                  : 'text-[#666666] hover:text-[#111111]'
-              }`}
-              title="Show English Manga & Chapters"
-            >
-              EN
-            </button>
-          </div>
-        </div>
+              ← hub
+            </a>
 
-        {/* Center: Search Box */}
-        <div className="order-3 md:order-2 w-full md:w-60 lg:w-72">
-          <div className="relative flex items-center">
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => {
-                onSearchChange(e.target.value);
-                if (currentRoute !== '#/' && e.target.value.trim()) {
-                  onNavigate('#/');
-                }
+            <a
+              href="#/"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate('#/');
               }}
-              placeholder="Cari judul komik..."
-              className="w-full bg-white border-[1.5px] border-[#111111] px-3 py-1.5 font-sans text-sm placeholder:text-[#666666] focus:outline-none focus:bg-[#FFE600]/20"
-            />
-            {searchQuery && (
+              className="inline-flex items-center gap-1 font-sans text-lg sm:text-xl font-bold tracking-tight text-white"
+            >
+              <span>adam</span>
+              <span className="font-mono text-xs sm:text-sm font-bold px-1.5 py-0.5 rounded bg-white text-[#0A0A0B] tracking-normal">
+                DEX
+              </span>
+            </a>
+
+            {/* Segmented Language Switch [ ID | EN ] */}
+            <div
+              role="group"
+              aria-label="Bahasa Chapter"
+              className="inline-flex items-center p-0.5 rounded-md bg-[#141418] border border-white/10 font-mono text-[11px] font-medium"
+            >
               <button
                 type="button"
-                onClick={() => onSearchChange('')}
-                className="absolute right-2 font-mono text-xs text-[#666666] hover:text-[#111111] px-1"
+                onClick={() => onLangChange('id')}
+                className={`px-2 py-0.5 rounded-[4px] transition-all cursor-pointer ${
+                  lang === 'id'
+                    ? 'bg-white text-[#0A0A0B] font-semibold'
+                    : 'text-[#8E8E98] hover:text-white'
+                }`}
+                title="Bahasa Indonesia"
               >
-                ESC
+                ID
+              </button>
+              <button
+                type="button"
+                onClick={() => onLangChange('en')}
+                className={`px-2 py-0.5 rounded-[4px] transition-all cursor-pointer ${
+                  lang === 'en'
+                    ? 'bg-white text-[#0A0A0B] font-semibold'
+                    : 'text-[#8E8E98] hover:text-white'
+                }`}
+                title="English"
+              >
+                EN
+              </button>
+            </div>
+          </div>
+
+          {/* Center: Search Input */}
+          <div className="order-3 md:order-2 w-full md:max-w-xs lg:max-w-sm">
+            <div className="relative flex items-center">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 20 20"
+                fill="none"
+                className="w-4 h-4 text-[#6E6E78] absolute left-3 pointer-events-none"
+              >
+                <path
+                  d="M9 15.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13ZM14 14l3.5 3.5"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                />
+              </svg>
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => {
+                  onSearchChange(e.target.value);
+                  if (currentRoute !== '#/' && e.target.value.trim()) {
+                    onNavigate('#/');
+                  }
+                }}
+                placeholder="Cari judul manga atau manhwa..."
+                className="w-full bg-[#141418] border border-white/10 focus:border-white/35 rounded-lg pl-9 pr-12 py-1.5 font-sans text-sm text-white placeholder:text-[#6E6E78] focus:outline-none transition-colors"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => onSearchChange('')}
+                  className="absolute right-2.5 font-mono text-[10px] text-[#8E8E98] hover:text-white bg-white/5 px-1.5 py-0.5 rounded"
+                >
+                  ESC
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Right: Desktop Nav + Account Button */}
+          <div className="order-2 md:order-3 flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <nav className="hidden md:flex items-center gap-1">
+              {navItems.map((item) => (
+                <a
+                  key={item.path}
+                  href={item.path}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate(item.path);
+                  }}
+                  className={`px-2.5 py-1.5 rounded-md font-sans text-xs font-medium transition-colors ${
+                    isActive(item.path)
+                      ? 'bg-white/10 text-white'
+                      : 'text-[#8E8E98] hover:text-white hover:bg-white/[0.04]'
+                  }`}
+                >
+                  {item.label}
+                </a>
+              ))}
+            </nav>
+
+            <div className="h-4 w-[1px] bg-white/10 mx-0.5 hidden md:block" />
+
+            {user ? (
+              <a
+                href="#/profile"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onNavigate('#/profile');
+                }}
+                className={`flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-full border transition-colors ${
+                  currentRoute === '#/profile'
+                    ? 'border-white/40 bg-white/10'
+                    : 'border-white/10 bg-[#141418] hover:border-white/30'
+                }`}
+              >
+                <AvatarBox
+                  username={profile?.username}
+                  avatarUrl={profile?.avatar_url}
+                  sizeClass="w-6 h-6 text-[10px]"
+                />
+                <span className="font-mono text-xs text-white/90 max-w-[90px] sm:max-w-none truncate">
+                  @{profile?.username || 'user'}
+                </span>
+              </a>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setAuthModalOpen(true)}
+                className="px-3 py-1.5 rounded-md bg-white text-[#0A0A0B] hover:bg-white/90 font-sans text-xs font-semibold transition-colors cursor-pointer"
+              >
+                Sign In
               </button>
             )}
           </div>
         </div>
+      </header>
 
-        {/* Right: Navigation & Profile */}
-        <div className="order-2 md:order-3 flex items-center gap-1.5 sm:gap-2.5">
-          <nav className="flex items-center gap-1 sm:gap-1.5">
-            {navItems.map((item) => (
-              <a
-                key={item.path}
-                href={item.path}
-                onClick={(e) => {
-                  e.preventDefault();
-                  onNavigate(item.path);
-                }}
-                className={`px-2 sm:px-2.5 py-1.5 font-mono text-xs font-medium border-[1.5px] transition-colors ${
-                  isActive(item.path)
-                    ? 'bg-[#FFE600] border-[#111111] text-[#111111]'
-                    : 'border-transparent text-[#666666] hover:text-[#111111] hover:border-[#111111]/40'
-                }`}
-              >
-                {item.label}
-              </a>
-            ))}
-          </nav>
-
-          {user ? (
+      {/* Mobile Bottom Navigation Bar (< 768px) */}
+      <nav
+        aria-label="Navigasi Utama"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#0A0A0B]/95 backdrop-blur-md border-t border-white/10 grid grid-cols-4 pb-[env(safe-area-inset-bottom)]"
+      >
+        {[
+          { label: 'Jelajah', path: '#/', icon: '⌕' },
+          {
+            label: bookmarks.length ? `Library (${bookmarks.length})` : 'Library',
+            path: '#/library',
+            icon: '▤',
+          },
+          { label: 'Rank', path: '#/leaderboard', icon: '★' },
+          { label: user ? 'Profil' : 'Akun', path: '#/profile', icon: '◉' },
+        ].map((item) => {
+          const active = isActive(item.path);
+          return (
             <a
-              href="#/profile"
+              key={item.path}
+              href={item.path}
               onClick={(e) => {
                 e.preventDefault();
-                onNavigate('#/profile');
+                onNavigate(item.path);
               }}
-              className={`flex items-center gap-2 pl-1.5 pr-2.5 py-1 border-[1.5px] border-[#111111] transition-colors ${
-                currentRoute === '#/profile'
-                  ? 'bg-[#FFE600]'
-                  : 'bg-white hover:bg-[#FFE600]'
+              className={`flex flex-col items-center justify-center py-2.5 gap-0.5 font-sans text-[11px] transition-colors ${
+                active ? 'text-white font-semibold' : 'text-[#8E8E98]'
               }`}
             >
-              <AvatarBox
-                username={profile?.username}
-                avatarUrl={profile?.avatar_url}
-                sizeClass="w-6 h-6 text-[10px]"
-              />
-              <span className="font-mono text-xs font-medium hidden sm:inline">
-                @{profile?.username || 'user'}
-              </span>
+              <span className="font-mono text-sm leading-none">{item.icon}</span>
+              <span className="truncate max-w-[76px]">{item.label}</span>
             </a>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setAuthModalOpen(true)}
-              className="px-3 py-1.5 bg-[#111111] text-[#F6F6F4] hover:bg-[#FFE600] hover:text-[#111111] border-[1.5px] border-[#111111] font-mono text-xs font-medium transition-colors cursor-pointer"
-            >
-              Sign In
-            </button>
-          )}
-        </div>
-      </div>
-    </header>
+          );
+        })}
+      </nav>
+    </>
   );
 }

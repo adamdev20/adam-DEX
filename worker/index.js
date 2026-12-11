@@ -1,5 +1,5 @@
 const MD_API_ORIGIN = 'https://api.mangadex.org';
-const USER_AGENT = 'adam-reader/1.0 (https://reader.adamsnyder.my.id)';
+const USER_AGENT = 'adamDEX/1.5 (https://reader.adamsnyder.my.id)';
 
 function isAllowedImageHost(hostname) {
   return (
@@ -31,13 +31,18 @@ export default {
         return new Response(body, {
           status: upstream.status,
           headers: {
-            'Content-Type': upstream.headers.get('Content-Type') || 'application/json; charset=utf-8',
+            'Content-Type':
+              upstream.headers.get('Content-Type') ||
+              'application/json; charset=utf-8',
             'Cache-Control': upstream.ok ? 'public, max-age=120' : 'no-store',
           },
         });
       } catch (err) {
         return new Response(
-          JSON.stringify({ result: 'error', message: err.message || 'Upstream fetch failed' }),
+          JSON.stringify({
+            result: 'error',
+            message: err.message || 'Upstream fetch failed',
+          }),
           {
             status: 502,
             headers: { 'Content-Type': 'application/json; charset=utf-8' },
@@ -60,7 +65,10 @@ export default {
         return new Response('Invalid url parameter', { status: 400 });
       }
 
-      if (parsedTarget.protocol !== 'https:' || !isAllowedImageHost(parsedTarget.hostname)) {
+      if (
+        (parsedTarget.protocol !== 'https:' && parsedTarget.protocol !== 'http:') ||
+        !isAllowedImageHost(parsedTarget.hostname)
+      ) {
         return new Response('Host not allowed', { status: 403 });
       }
 

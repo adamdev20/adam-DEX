@@ -7,20 +7,19 @@
   body {
     margin: 0;
     padding: 0;
-    background-color: #F6F6F4;
-    color: #111111;
+    background-color: #0A0A0B;
+    color: #F4F4F6;
     overflow-x: hidden;
   }
 
   * {
     box-sizing: border-box;
-    border-radius: 0px !important;
   }
 }
 
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -28,9 +27,19 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #888888;
+  background: #2E2E35;
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #111111;
+  background: #52525E;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }

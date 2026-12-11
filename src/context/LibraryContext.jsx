@@ -5,9 +5,9 @@ import { useAuth } from './AuthContext';
 
 const LibraryContext = createContext(null);
 
-const LOCAL_BOOKMARKS_KEY = 'adamreader_guest_bookmarks_v1';
-const LOCAL_HISTORY_KEY = 'adamreader_guest_history_v1';
-const LOCAL_PREFS_KEY = 'adamreader_prefs_v1';
+const LOCAL_BOOKMARKS_KEY = 'adamdex_guest_bookmarks_v1';
+const LOCAL_HISTORY_KEY = 'adamdex_guest_history_v1';
+const LOCAL_PREFS_KEY = 'adamdex_prefs_v1';
 const GUEST_BOOKMARK_LIMIT = 15;
 
 function readLocalJson(key, fallback) {
@@ -25,7 +25,11 @@ export function LibraryProvider({ children }) {
   const [bookmarks, setBookmarks] = useState([]);
   const [historyMap, setHistoryMap] = useState({});
   const [preferences, setPreferences] = useState(() =>
-    readLocalJson(LOCAL_PREFS_KEY, { reader_width: '800px', reader_theme: 'dark' })
+    readLocalJson(LOCAL_PREFS_KEY, {
+      reader_width: '800px',
+      reader_theme: 'dark',
+      data_saver: false,
+    })
   );
   const [loadingLibrary, setLoadingLibrary] = useState(false);
 
@@ -78,9 +82,14 @@ export function LibraryProvider({ children }) {
     if (!user || !supabase) {
       setBookmarks(readLocalJson(LOCAL_BOOKMARKS_KEY, []));
       setHistoryMap(readLocalJson(LOCAL_HISTORY_KEY, {}));
-      setPreferences(
-        readLocalJson(LOCAL_PREFS_KEY, { reader_width: '800px', reader_theme: 'dark' })
-      );
+      setPreferences((prev) => ({
+        ...prev,
+        ...readLocalJson(LOCAL_PREFS_KEY, {
+          reader_width: '800px',
+          reader_theme: 'dark',
+          data_saver: false,
+        }),
+      }));
       return;
     }
 
@@ -117,10 +126,11 @@ export function LibraryProvider({ children }) {
       }
 
       if (prefRes.data) {
-        setPreferences({
+        setPreferences((prev) => ({
+          ...prev,
           reader_width: prefRes.data.reader_width,
           reader_theme: prefRes.data.reader_theme,
-        });
+        }));
       }
     } finally {
       setLoadingLibrary(false);
@@ -187,6 +197,26 @@ export function LibraryProvider({ children }) {
       .eq('manga_slug', slug);
 
     setBookmarks((prev) => prev.filter((b) => cleanSlug(b.manga_slug) !== slug));
+  };
+
+  const removeHistoryItem = async (rawSlug) => {
+    const slug = cleanSlug(rawSlug);
+    setHistoryMap((prev) => {
+      const next = { ...prev };
+      delete next[slug];
+      if (!user || !supabase) {
+        localStorage.setItem(LOCAL_HISTORY_KEY, JSON.stringify(next));
+      }
+      return next;
+    });
+
+    if (user && supabase) {
+      await supabase
+        .from('reading_history')
+        .delete()
+        .eq('user_id', user.id)
+        .eq('manga_slug', slug);
+    }
   };
 
   const updateReadingProgress = useCallback(
@@ -267,10 +297,11 @@ export function LibraryProvider({ children }) {
     setPreferences(next);
     localStorage.setItem(LOCAL_PREFS_KEY, JSON.stringify(next));
 
-    if (user && supabase) {
+    if (user && supabase && ('reader_width' in patch || 'reader_theme' in patch)) {
       await supabase.from('user_preferences').upsert({
         user_id: user.id,
-        ...next,
+        reader_width: next.reader_width,
+        reader_theme: next.reader_theme,
         updated_at: new Date().toISOString(),
       });
     }
@@ -291,6 +322,7 @@ export function LibraryProvider({ children }) {
         guestLimit: GUEST_BOOKMARK_LIMIT,
         saveBookmark,
         removeBookmark,
+        removeHistoryItem,
         updateReadingProgress,
         markChapterCompleted,
         updatePreferences,

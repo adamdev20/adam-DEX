@@ -10,7 +10,7 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api\/md/, ''),
         headers: {
-          'User-Agent': 'adam-reader/1.0 (local-dev)',
+          'User-Agent': 'adamDEX/1.5 (local-dev)',
         },
       },
     },

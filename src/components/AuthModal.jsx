@@ -35,46 +35,40 @@ export default function AuthModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#111111]/60 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
       onClick={() => setAuthModalOpen(false)}
     >
       <div
-        className="w-full max-w-md bg-[#F6F6F4] border-[1.5px] border-[#111111] shadow-brutal p-6 sm:p-7"
+        className="w-full max-w-md bg-[#121216] border border-white/15 rounded-xl p-5 sm:p-7 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b-[1.5px] border-[#111111] pb-3 mb-5">
-          <h2 className="font-sans text-xl font-bold tracking-tight">
-            {mode === 'login' ? 'Sign In' : 'Create Account'}
-          </h2>
+        <div className="flex items-center justify-between border-b border-white/10 pb-4 mb-5">
+          <div>
+            <h2 className="font-sans text-lg font-bold text-white">
+              {mode === 'login' ? 'Masuk ke adamDEX' : 'Daftar Akun adamDEX'}
+            </h2>
+            <p className="font-sans text-xs text-[#8E8E98] mt-0.5">
+              Sinkronisasi library & riwayat baca antar perangkat
+            </p>
+          </div>
           <button
             type="button"
             onClick={() => setAuthModalOpen(false)}
-            className="font-mono text-xs px-2 py-1 border border-[#111111] hover:bg-[#FFE600]"
+            className="font-mono text-xs px-2.5 py-1 rounded-md border border-white/15 text-[#8E8E98] hover:text-white hover:border-white/30"
           >
-            CLOSE
+            ✕
           </button>
         </div>
 
-        <div className="bg-white border border-[#111111]/25 p-3.5 mb-5 text-xs space-y-1">
-          <div className="font-mono font-bold uppercase text-[#111111]">
-            Benefit Akun Gratis:
-          </div>
-          <ul className="font-sans text-[#666666] list-disc pl-4 space-y-0.5">
-            <li>Cloud sync bookmark & posisi scroll lintas perangkat</li>
-            <li>Bookmark tanpa batas + filter status baca</li>
-            <li>Custom @username, avatar profil, & masuk papan Leaderboard</li>
-          </ul>
-        </div>
-
         {!isSupabaseConfigured ? (
-          <div className="p-3 border border-[#111111] bg-[#FFE600] font-mono text-xs">
+          <div className="p-3.5 rounded-lg border border-amber-500/30 bg-amber-500/10 font-mono text-xs text-amber-200">
             Supabase belum dikonfigurasi. Isi VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY di Cloudflare Build Variables lalu redeploy.
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             {mode === 'register' && (
               <div>
-                <label className="block font-mono text-xs uppercase mb-1">
+                <label className="block font-sans text-xs font-medium text-white/80 mb-1.5">
                   Username
                 </label>
                 <input
@@ -82,18 +76,18 @@ export default function AuthModal() {
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value.toLowerCase())}
-                  placeholder="adam_reader"
+                  placeholder="adam_dex"
                   pattern="[a-z0-9_]{3,20}"
-                  className="w-full bg-white border-[1.5px] border-[#111111] px-3 py-2 font-mono text-sm focus:outline-none focus:bg-[#FFE600]/20"
+                  className="w-full bg-[#0A0A0B] border border-white/15 focus:border-white/40 rounded-lg px-3.5 py-2 font-mono text-sm text-white focus:outline-none"
                 />
-                <span className="font-mono text-[11px] text-[#666666]">
+                <span className="font-sans text-[11px] text-[#6E6E78] mt-1 block">
                   3–20 karakter: huruf kecil, angka, atau underscore.
                 </span>
               </div>
             )}
 
             <div>
-              <label className="block font-mono text-xs uppercase mb-1">
+              <label className="block font-sans text-xs font-medium text-white/80 mb-1.5">
                 Email
               </label>
               <input
@@ -101,13 +95,13 @@ export default function AuthModal() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@domain.com"
-                className="w-full bg-white border-[1.5px] border-[#111111] px-3 py-2 font-mono text-sm focus:outline-none focus:bg-[#FFE600]/20"
+                placeholder="nama@domain.com"
+                className="w-full bg-[#0A0A0B] border border-white/15 focus:border-white/40 rounded-lg px-3.5 py-2 font-sans text-sm text-white focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block font-mono text-xs uppercase mb-1">
+              <label className="block font-sans text-xs font-medium text-white/80 mb-1.5">
                 Password
               </label>
               <input
@@ -117,12 +111,12 @@ export default function AuthModal() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Minimal 6 karakter"
-                className="w-full bg-white border-[1.5px] border-[#111111] px-3 py-2 font-mono text-sm focus:outline-none focus:bg-[#FFE600]/20"
+                className="w-full bg-[#0A0A0B] border border-white/15 focus:border-white/40 rounded-lg px-3.5 py-2 font-sans text-sm text-white focus:outline-none"
               />
             </div>
 
             {errorMsg && (
-              <div className="p-2.5 border border-[#111111] bg-[#FFE600] font-mono text-xs text-[#111111]">
+              <div className="p-3 rounded-lg border border-red-500/30 bg-red-500/10 font-sans text-xs text-red-200">
                 {errorMsg}
               </div>
             )}
@@ -130,19 +124,19 @@ export default function AuthModal() {
             <button
               type="submit"
               disabled={submitting}
-              className="w-full py-2.5 bg-[#111111] text-[#F6F6F4] hover:bg-[#FFE600] hover:text-[#111111] border-[1.5px] border-[#111111] font-mono text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-50"
+              className="w-full py-2.5 rounded-lg bg-white text-[#0A0A0B] hover:bg-white/90 font-sans text-xs font-semibold transition-colors disabled:opacity-50"
             >
               {submitting
-                ? 'Processing...'
+                ? 'Memproses...'
                 : mode === 'login'
-                ? 'Sign In →'
-                : 'Create Account →'}
+                ? 'Sign In'
+                : 'Daftar Sekarang'}
             </button>
           </form>
         )}
 
-        <div className="mt-5 pt-4 border-t border-[#111111]/15 flex items-center justify-between font-mono text-xs">
-          <span className="text-[#666666]">
+        <div className="mt-5 pt-4 border-t border-white/10 flex items-center justify-between font-sans text-xs">
+          <span className="text-[#8E8E98]">
             {mode === 'login' ? 'Belum punya akun?' : 'Sudah punya akun?'}
           </span>
           <button
@@ -151,9 +145,9 @@ export default function AuthModal() {
               setMode(mode === 'login' ? 'register' : 'login');
               setErrorMsg('');
             }}
-            className="underline underline-offset-4 font-bold hover:bg-[#FFE600] px-1"
+            className="text-white font-semibold hover:underline underline-offset-4"
           >
-            {mode === 'login' ? 'Daftar sekarang' : 'Login di sini'}
+            {mode === 'login' ? 'Daftar gratis' : 'Login di sini'}
           </button>
         </div>
       </div>

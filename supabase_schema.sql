@@ -1,5 +1,5 @@
 -- ============================================================================
--- ADAMREADER — SUPABASE DATABASE & STORAGE SCHEMA
+-- ADAMDEX — SUPABASE DATABASE & STORAGE SCHEMA
 -- Jalankan seluruh skrip ini di Supabase Dashboard -> SQL Editor -> New Query
 -- ============================================================================
 

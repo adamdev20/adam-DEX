@@ -23,11 +23,11 @@ function parseHashRoute(hashStr) {
 function RouterShell() {
   const [hash, setHash] = useState(() => window.location.hash || '#/');
   const [searchQuery, setSearchQuery] = useState('');
-  const [lang, setLang] = useState(() => localStorage.getItem('adamreader_lang') || 'id');
+  const [lang, setLang] = useState(() => localStorage.getItem('adamdex_lang') || 'id');
 
   const handleLangChange = useCallback((nextLang) => {
     setLang(nextLang);
-    localStorage.setItem('adamreader_lang', nextLang);
+    localStorage.setItem('adamdex_lang', nextLang);
   }, []);
 
   useEffect(() => {
@@ -87,7 +87,11 @@ function RouterShell() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col justify-between">
+    <div
+      className={`min-h-screen flex flex-col justify-between bg-[#0A0A0B] text-[#F4F4F6] ${
+        !isReadMode ? 'pb-16 md:pb-0' : ''
+      }`}
+    >
       <div>
         {!isReadMode && (
           <TopBar
@@ -103,12 +107,12 @@ function RouterShell() {
       </div>
 
       {!isReadMode && (
-        <footer className="max-w-5xl mx-auto w-full px-4 sm:px-6 pt-16 pb-8">
-          <div className="border-t border-[#111111]/15 pt-5 flex items-center justify-between font-mono text-xs text-[#666666]">
-            <span>reader.adamsnyder.my.id</span>
+        <footer className="max-w-6xl mx-auto w-full px-4 sm:px-6 pt-12 sm:pt-16 pb-8">
+          <div className="border-t border-white/[0.08] pt-5 flex items-center justify-between font-mono text-xs text-[#6E6E78]">
+            <span>adamDEX · reader.adamsnyder.my.id</span>
             <a
               href="https://adamsnyder.my.id"
-              className="hover:text-[#111111] underline underline-offset-4"
+              className="hover:text-white transition-colors"
             >
               adamHub
             </a>

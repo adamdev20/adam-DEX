@@ -1,14 +1,14 @@
 import React from 'react';
 
-export default function AvatarBox({ username = 'R', avatarUrl, sizeClass = 'w-9 h-9 text-xs' }) {
-  const initial = (username || 'R').replace(/^@/, '').slice(0, 2).toUpperCase();
+export default function AvatarBox({ username = 'D', avatarUrl, sizeClass = 'w-9 h-9 text-xs' }) {
+  const initial = (username || 'D').replace(/^@/, '').slice(0, 2).toUpperCase();
 
   if (avatarUrl) {
     return (
       <img
         src={avatarUrl}
         alt={username}
-        className={`${sizeClass} object-cover border-[1.5px] border-[#111111] bg-[#EAE6DF] shrink-0`}
+        className={`${sizeClass} rounded-full object-cover border border-white/20 bg-[#1A1A1F] shrink-0`}
       />
     );
   }
@@ -16,7 +16,7 @@ export default function AvatarBox({ username = 'R', avatarUrl, sizeClass = 'w-9 
   return (
     <div
       aria-hidden="true"
-      className={`${sizeClass} border-[1.5px] border-[#111111] bg-[#FFE600] text-[#111111] font-mono font-bold flex items-center justify-center shrink-0 select-none`}
+      className={`${sizeClass} rounded-full border border-white/20 bg-white text-[#0A0A0B] font-mono font-semibold flex items-center justify-center shrink-0 select-none`}
     >
       {initial}
     </div>

@@ -48,51 +48,51 @@ export default function LeaderboardPage({ onNavigate }) {
     : -1;
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8">
-      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b-[1.5px] border-[#111111] pb-4 mb-6">
-        <h1 className="font-sans text-2xl sm:text-3xl font-bold tracking-tight">
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-5 sm:py-7">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-white/[0.08] pb-4 mb-6">
+        <h1 className="font-sans text-2xl sm:text-3xl font-bold tracking-tight text-white">
           Leaderboard
         </h1>
-        <span className="font-mono text-xs text-[#666666]">
-          Top 50 Readers (Unique Chapters)
+        <span className="font-mono text-xs text-[#8E8E98]">
+          Top 50 adamDEX Readers
         </span>
       </div>
 
       {user && profile ? (
-        <div className="border-[1.5px] border-[#111111] bg-[#FFE600] shadow-brutal p-4 mb-8 flex items-center justify-between gap-4">
+        <div className="rounded-xl border border-white/20 bg-[#141418] p-4 mb-6 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <AvatarBox
               username={profile.username}
               avatarUrl={profile.avatar_url}
-              sizeClass="w-11 h-11 text-sm"
+              sizeClass="w-10 h-10 sm:w-11 sm:h-11 text-sm"
             />
             <div className="min-w-0">
-              <div className="font-mono text-xs uppercase text-[#111111]/75">
+              <div className="font-sans text-xs text-[#8E8E98]">
                 Peringkat Kamu
               </div>
-              <div className="font-mono text-base font-bold truncate">
-                {userRankIndex !== -1 ? `#${userRankIndex + 1}` : 'Unranked'} — @
+              <div className="font-mono text-sm sm:text-base font-bold text-white truncate">
+                {userRankIndex !== -1 ? `#${userRankIndex + 1}` : 'Unranked'} · @
                 {profile.username}
               </div>
             </div>
           </div>
 
           <div className="text-right shrink-0">
-            <div className="font-mono text-xl font-bold">
+            <div className="font-mono text-lg sm:text-xl font-bold text-white">
               {profile.chapters_read_count || 0}
             </div>
-            <div className="font-mono text-[11px] uppercase">Chapters</div>
+            <div className="font-sans text-[11px] text-[#8E8E98]">Chapters</div>
           </div>
         </div>
       ) : (
-        <div className="border-[1.5px] border-[#111111] bg-white p-4 mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="font-sans text-sm">
+        <div className="rounded-xl border border-white/10 bg-[#121216] p-4 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="font-sans text-xs sm:text-sm text-[#8E8E98]">
             Login dan pasang @username untuk mencatat progres baca dan masuk papan peringkat.
           </div>
           <button
             type="button"
             onClick={() => setAuthModalOpen(true)}
-            className="px-4 py-2 bg-[#111111] text-[#F6F6F4] hover:bg-[#FFE600] hover:text-[#111111] border-[1.5px] border-[#111111] font-mono text-xs font-bold shrink-0"
+            className="px-4 py-2 rounded-lg bg-white text-[#0A0A0B] font-sans text-xs font-semibold shrink-0"
           >
             Join Leaderboard →
           </button>
@@ -100,28 +100,30 @@ export default function LeaderboardPage({ onNavigate }) {
       )}
 
       {error && (
-        <div className="border-[1.5px] border-[#111111] bg-[#FFE600] p-4 mb-6 font-mono text-xs">
+        <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 mb-6 font-sans text-xs text-red-200">
           {error}
         </div>
       )}
 
       {loading ? (
-        <div className="font-mono text-xs text-[#666666] py-8">
+        <div className="font-sans text-xs text-[#8E8E98] py-8">
           Memuat papan peringkat...
         </div>
       ) : leaders.length === 0 ? (
-        <div className="border-[1.5px] border-[#111111] bg-white p-8 text-center font-mono text-xs text-[#666666]">
+        <div className="rounded-xl border border-white/[0.08] bg-[#121216] p-8 text-center font-sans text-xs text-[#8E8E98]">
           Belum ada data pembaca yang tercatat.
         </div>
       ) : (
-        <div className="border-[1.5px] border-[#111111] bg-white">
-          <div className="grid grid-cols-12 px-4 py-2.5 border-b-[1.5px] border-[#111111] bg-[#F6F6F4] font-mono text-[11px] uppercase text-[#666666]">
-            <div className="col-span-2">Rank</div>
-            <div className="col-span-7">Reader</div>
-            <div className="col-span-3 text-right">Read</div>
+        <div className="rounded-xl border border-white/10 bg-[#121216] overflow-hidden">
+          <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.08] bg-[#16161B] font-sans text-xs font-medium text-[#8E8E98]">
+            <div className="flex items-center gap-3">
+              <span className="w-10">Rank</span>
+              <span>Reader</span>
+            </div>
+            <span>Dibaca</span>
           </div>
 
-          <ul>
+          <ul className="divide-y divide-white/[0.06]">
             {leaders.map((entry, idx) => {
               const rank = idx + 1;
               const isTop3 = rank <= 3;
@@ -130,34 +132,32 @@ export default function LeaderboardPage({ onNavigate }) {
               return (
                 <li
                   key={entry.id}
-                  className={`grid grid-cols-12 items-center px-4 py-3 border-b border-[#111111]/15 last:border-b-0 ${
-                    isSelf ? 'bg-[#FFE600]/35' : ''
+                  className={`flex items-center justify-between gap-2 px-4 py-3 ${
+                    isSelf ? 'bg-white/[0.06]' : ''
                   }`}
                 >
-                  <div className="col-span-2">
+                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
                     <span
-                      className={`inline-block font-mono text-xs font-bold px-2 py-0.5 border ${
+                      className={`w-10 text-center shrink-0 font-mono text-xs font-semibold py-0.5 rounded ${
                         isTop3
-                          ? 'bg-[#FFE600] border-[#111111] text-[#111111]'
-                          : 'border-transparent text-[#666666]'
+                          ? 'bg-white text-[#0A0A0B]'
+                          : 'text-[#8E8E98]'
                       }`}
                     >
                       #{String(rank).padStart(2, '0')}
                     </span>
-                  </div>
 
-                  <div className="col-span-7 flex items-center gap-3 min-w-0 pr-2">
                     <AvatarBox
                       username={entry.username}
                       avatarUrl={entry.avatar_url}
                       sizeClass="w-8 h-8 text-xs"
                     />
-                    <span className="font-mono text-xs sm:text-sm font-medium truncate">
+                    <span className="font-mono text-xs sm:text-sm font-medium text-white truncate">
                       @{entry.username}
                     </span>
                   </div>
 
-                  <div className="col-span-3 text-right font-mono text-xs sm:text-sm font-bold">
+                  <div className="shrink-0 font-mono text-xs sm:text-sm font-semibold text-white">
                     {entry.chapters_read_count} CH
                   </div>
                 </li>
@@ -168,14 +168,14 @@ export default function LeaderboardPage({ onNavigate }) {
       )}
 
       {user && (
-        <div className="mt-6 text-right">
+        <div className="mt-5 text-right">
           <a
             href="#/profile"
             onClick={(e) => {
               e.preventDefault();
               onNavigate('#/profile');
             }}
-            className="font-mono text-xs underline underline-offset-4 hover:bg-[#FFE600] px-1"
+            className="font-sans text-xs text-[#8E8E98] hover:text-white underline underline-offset-4"
           >
             Edit Username & Foto Profil →
           </a>
