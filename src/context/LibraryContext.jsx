@@ -1,0 +1,306 @@
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { cleanSlug } from '../lib/mangaApi';
+import { supabase } from '../lib/supabase';
+import { useAuth } from './AuthContext';
+
+const LibraryContext = createContext(null);
+
+const LOCAL_BOOKMARKS_KEY = 'adamreader_guest_bookmarks_v1';
+const LOCAL_HISTORY_KEY = 'adamreader_guest_history_v1';
+const LOCAL_PREFS_KEY = 'adamreader_prefs_v1';
+const GUEST_BOOKMARK_LIMIT = 15;
+
+function readLocalJson(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function LibraryProvider({ children }) {
+  const { user, refreshProfile } = useAuth();
+
+  const [bookmarks, setBookmarks] = useState([]);
+  const [historyMap, setHistoryMap] = useState({});
+  const [preferences, setPreferences] = useState(() =>
+    readLocalJson(LOCAL_PREFS_KEY, { reader_width: '800px', reader_theme: 'dark' })
+  );
+  const [loadingLibrary, setLoadingLibrary] = useState(false);
+
+  const syncGuestDataToCloud = useCallback(async (userId) => {
+    if (!supabase || !userId) return;
+
+    const guestBookmarks = readLocalJson(LOCAL_BOOKMARKS_KEY, []);
+    if (guestBookmarks.length > 0) {
+      const payload = guestBookmarks.map((b) => ({
+        user_id: userId,
+        manga_slug: cleanSlug(b.manga_slug),
+        manga_title: b.manga_title,
+        manga_thumb: b.manga_thumb || '',
+        manga_type: b.manga_type || 'Manga',
+        status: b.status || 'reading',
+        updated_at: b.updated_at || new Date().toISOString(),
+      }));
+
+      await supabase
+        .from('user_bookmarks')
+        .upsert(payload, { onConflict: 'user_id,manga_slug', ignoreDuplicates: true });
+
+      localStorage.removeItem(LOCAL_BOOKMARKS_KEY);
+    }
+
+    const guestHistory = readLocalJson(LOCAL_HISTORY_KEY, {});
+    const historyEntries = Object.values(guestHistory);
+    if (historyEntries.length > 0) {
+      const historyPayload = historyEntries.map((h) => ({
+        user_id: userId,
+        manga_slug: cleanSlug(h.manga_slug),
+        manga_title: h.manga_title,
+        manga_thumb: h.manga_thumb || '',
+        last_chapter_endpoint: cleanSlug(h.last_chapter_endpoint),
+        last_chapter_title: h.last_chapter_title,
+        scroll_percent: h.scroll_percent || 0,
+        read_chapters: h.read_chapters || [],
+        updated_at: h.updated_at || new Date().toISOString(),
+      }));
+
+      await supabase
+        .from('reading_history')
+        .upsert(historyPayload, { onConflict: 'user_id,manga_slug', ignoreDuplicates: true });
+
+      localStorage.removeItem(LOCAL_HISTORY_KEY);
+    }
+  }, []);
+
+  const loadLibraryData = useCallback(async () => {
+    if (!user || !supabase) {
+      setBookmarks(readLocalJson(LOCAL_BOOKMARKS_KEY, []));
+      setHistoryMap(readLocalJson(LOCAL_HISTORY_KEY, {}));
+      setPreferences(
+        readLocalJson(LOCAL_PREFS_KEY, { reader_width: '800px', reader_theme: 'dark' })
+      );
+      return;
+    }
+
+    setLoadingLibrary(true);
+    try {
+      await syncGuestDataToCloud(user.id);
+
+      const [bmRes, histRes, prefRes] = await Promise.all([
+        supabase
+          .from('user_bookmarks')
+          .select('*')
+          .eq('user_id', user.id)
+          .order('updated_at', { ascending: false }),
+        supabase
+          .from('reading_history')
+          .select('*')
+          .eq('user_id', user.id)
+          .order('updated_at', { ascending: false }),
+        supabase
+          .from('user_preferences')
+          .select('*')
+          .eq('user_id', user.id)
+          .maybeSingle(),
+      ]);
+
+      if (bmRes.data) setBookmarks(bmRes.data);
+
+      if (histRes.data) {
+        const map = {};
+        for (const item of histRes.data) {
+          map[cleanSlug(item.manga_slug)] = item;
+        }
+        setHistoryMap(map);
+      }
+
+      if (prefRes.data) {
+        setPreferences({
+          reader_width: prefRes.data.reader_width,
+          reader_theme: prefRes.data.reader_theme,
+        });
+      }
+    } finally {
+      setLoadingLibrary(false);
+    }
+  }, [user, syncGuestDataToCloud]);
+
+  useEffect(() => {
+    loadLibraryData();
+  }, [loadLibraryData]);
+
+  const saveBookmark = async (manga, status = 'reading') => {
+    const slug = cleanSlug(manga.slug || manga.manga_slug);
+    const entry = {
+      manga_slug: slug,
+      manga_title: manga.title || manga.manga_title,
+      manga_thumb: manga.thumb || manga.manga_thumb || '',
+      manga_type: manga.type || manga.manga_type || 'Manga',
+      status,
+      updated_at: new Date().toISOString(),
+    };
+
+    if (!user || !supabase) {
+      const current = readLocalJson(LOCAL_BOOKMARKS_KEY, []);
+      const exists = current.some((b) => cleanSlug(b.manga_slug) === slug);
+      if (!exists && current.length >= GUEST_BOOKMARK_LIMIT) {
+        throw new Error(
+          `Batas Guest maksimal ${GUEST_BOOKMARK_LIMIT} bookmark. Login gratis untuk simpan tanpa batas & sync antar perangkat.`
+        );
+      }
+      const filtered = current.filter((b) => cleanSlug(b.manga_slug) !== slug);
+      const next = [entry, ...filtered];
+      localStorage.setItem(LOCAL_BOOKMARKS_KEY, JSON.stringify(next));
+      setBookmarks(next);
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from('user_bookmarks')
+      .upsert({ user_id: user.id, ...entry }, { onConflict: 'user_id,manga_slug' })
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    setBookmarks((prev) => [
+      data,
+      ...prev.filter((b) => cleanSlug(b.manga_slug) !== slug),
+    ]);
+  };
+
+  const removeBookmark = async (rawSlug) => {
+    const slug = cleanSlug(rawSlug);
+    if (!user || !supabase) {
+      const next = bookmarks.filter((b) => cleanSlug(b.manga_slug) !== slug);
+      localStorage.setItem(LOCAL_BOOKMARKS_KEY, JSON.stringify(next));
+      setBookmarks(next);
+      return;
+    }
+
+    await supabase
+      .from('user_bookmarks')
+      .delete()
+      .eq('user_id', user.id)
+      .eq('manga_slug', slug);
+
+    setBookmarks((prev) => prev.filter((b) => cleanSlug(b.manga_slug) !== slug));
+  };
+
+  const updateReadingProgress = useCallback(
+    async ({
+      mangaSlug,
+      mangaTitle,
+      mangaThumb,
+      chapterEndpoint,
+      chapterTitle,
+      scrollPercent = 0,
+    }) => {
+      const slug = cleanSlug(mangaSlug);
+      const ep = cleanSlug(chapterEndpoint);
+      if (!slug || !ep) return;
+
+      const prevRecord = historyMap[slug];
+      const existingChapters = Array.isArray(prevRecord?.read_chapters)
+        ? prevRecord.read_chapters
+        : [];
+      const mergedChapters = existingChapters.includes(ep)
+        ? existingChapters
+        : [...existingChapters, ep];
+
+      const record = {
+        manga_slug: slug,
+        manga_title: mangaTitle || prevRecord?.manga_title || slug,
+        manga_thumb: mangaThumb || prevRecord?.manga_thumb || '',
+        last_chapter_endpoint: ep,
+        last_chapter_title: chapterTitle || prevRecord?.last_chapter_title || ep,
+        scroll_percent: Math.max(0, Math.min(100, Math.round(scrollPercent))),
+        read_chapters: mergedChapters,
+        updated_at: new Date().toISOString(),
+      };
+
+      setHistoryMap((prev) => {
+        const next = { ...prev, [slug]: record };
+        if (!user || !supabase) {
+          localStorage.setItem(LOCAL_HISTORY_KEY, JSON.stringify(next));
+        }
+        return next;
+      });
+
+      if (user && supabase) {
+        await supabase
+          .from('reading_history')
+          .upsert(
+            { user_id: user.id, ...record },
+            { onConflict: 'user_id,manga_slug' }
+          );
+      }
+    },
+    [historyMap, user]
+  );
+
+  const markChapterCompleted = useCallback(
+    async ({ mangaSlug, mangaTitle, mangaThumb, chapterEndpoint, chapterTitle }) => {
+      const slug = cleanSlug(mangaSlug);
+      const ep = cleanSlug(chapterEndpoint);
+      if (!user || !supabase || !slug || !ep) return;
+
+      const { error } = await supabase.rpc('record_chapter_completion', {
+        p_manga_slug: slug,
+        p_manga_title: mangaTitle || slug,
+        p_manga_thumb: mangaThumb || '',
+        p_chapter_endpoint: ep,
+        p_chapter_title: chapterTitle || ep,
+      });
+
+      if (!error) {
+        await refreshProfile();
+      }
+    },
+    [user, refreshProfile]
+  );
+
+  const updatePreferences = async (patch) => {
+    const next = { ...preferences, ...patch };
+    setPreferences(next);
+    localStorage.setItem(LOCAL_PREFS_KEY, JSON.stringify(next));
+
+    if (user && supabase) {
+      await supabase.from('user_preferences').upsert({
+        user_id: user.id,
+        ...next,
+        updated_at: new Date().toISOString(),
+      });
+    }
+  };
+
+  const recentHistory = Object.values(historyMap).sort(
+    (a, b) => new Date(b.updated_at) - new Date(a.updated_at)
+  );
+
+  return (
+    <LibraryContext.Provider
+      value={{
+        bookmarks,
+        historyMap,
+        recentHistory,
+        preferences,
+        loadingLibrary,
+        guestLimit: GUEST_BOOKMARK_LIMIT,
+        saveBookmark,
+        removeBookmark,
+        updateReadingProgress,
+        markChapterCompleted,
+        updatePreferences,
+      }}
+    >
+      {children}
+    </LibraryContext.Provider>
+  );
+}
+
+export function useLibrary() {
+  return useContext(LibraryContext);
+}
