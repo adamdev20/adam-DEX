@@ -1,48 +1,39 @@
-# AdamDEX
+# reader.adamsnyder.my.id
 
-A client-side manga discovery and reading app powered by the public MangaDex API. Built as a static Vite + React site for Cloudflare Pages.
+Web Manga & Manhwa Reader minimalis seirama dengan `adamHub`, terhubung dengan backend `febryardiansyah/manga-api` dan **Supabase** (Auth, Cloud Library, Custom Profile/Avatar, & Leaderboard).
 
-## Features
-- Manga discovery, search, manga details and chapter lists.
-- English and Indonesian chapter filtering (or both).
-- Vertical and paged reading layouts.
-- Local bookmarks and reading history using browser localStorage.
-- Responsive dark/light interface.
-- No custom API server, database, or secret environment variables.
+## Fitur Utama
 
-## Requirements
-- Node.js 20.19+ or 22.12+
-- npm
+- **Guest Access Tanpa Hambatan**: Bebas membaca seluruh komik, menyimpan bookmark lokal (maks. 15 judul), dan melacak riwayat chapter.
+- **Account & Cloud Sync (Supabase)**:
+  - Migrasi otomatis bookmark & riwayat lokal ke akun saat pertama kali login.
+  - Bookmark tanpa batas dengan kategori status (`Reading`, `Plan to Read`, `Completed`, `Dropped`).
+  - Auto-resume posisi scroll chapter lintas perangkat.
+  - Custom `@username` & upload foto profil (auto-crop & kompres ke WebP 256x256).
+- **Leaderboard Anti-Spam**: Peringkat pembaca berdasarkan jumlah chapter unik yang diselesaikan (`scroll >= 85%`).
 
-## Development
+## Setup Database Supabase
+
+1. Buat project baru di [Supabase](https://supabase.com).
+2. Buka **SQL Editor** → **New Query**, lalu copy-paste seluruh isi file **`supabase_schema.sql`** dan klik **Run**.
+3. Ambil `Project URL` dan `anon public key` dari **Settings → API**.
+
+## Setup Lokal
+
 ```bash
+cp .env.example .env
+# Isi VITE_MANGA_API_URL, VITE_SUPABASE_URL, dan VITE_SUPABASE_ANON_KEY
+
 npm install
 npm run dev
 ```
 
-## Production build
-```bash
-npm run build
-npm run preview
-```
+## Deploy ke Cloudflare Pages
 
-The production output is generated in `dist/`.
-
-## Cloudflare Pages
-- Framework preset: **Vite**
-- Build command: `npm run build`
-- Build output directory: `dist`
-- Root directory: `/`
-- No environment variables required.
-
-A `public/_redirects` file is included so direct visits to `/manga/:id` and `/read/:mangaId/:chapterId` resolve to the client app.
-
-## API and limitations
-- Manga metadata, chapters and page manifests are fetched directly from `https://api.mangadex.org` in the browser.
-- Covers and chapter pages load directly from MangaDex's image CDN.
-- MangaDex availability, browser CORS policy, network conditions and API rate limits are outside this project's control. If direct browser requests are blocked or rate-limited, a server-side proxy would be required; that would no longer be a fully backend-free deployment.
-- Bookmarks, history and preferences are stored only in the current browser profile. They do not sync between devices.
-- Only safe-rated manga are requested by default. Respect MangaDex's terms and scanlation group attribution.
-
-## Credits
-Manga data and chapter delivery are provided by [MangaDex](https://mangadex.org). This is a non-commercial fan project and is not affiliated with MangaDex.
+1. Push isi repository ini ke GitHub.
+2. Buat project baru di **Cloudflare Pages** → **Connect to Git**:
+   - **Framework preset**: `Vite`
+   - **Build command**: `npm run build`
+   - **Build output directory**: `dist`
+3. Tambahkan **Environment Variables** (`VITE_MANGA_API_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`) di pengaturan Cloudflare Pages.
+4. Sambungkan custom domain `reader.adamsnyder.my.id`.
