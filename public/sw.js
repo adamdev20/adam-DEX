@@ -1,9 +1,9 @@
-const CACHE_NAME = 'adamdex-shell-v2';
-const SHELL_ASSETS = ['/', '/index.html', '/favicon.svg', '/manifest.webmanifest'];
+const CACHE_NAME = 'adamdex-shell-v7';
+const SHELL_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS)).catch(() => {})
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS))
   );
   self.skipWaiting();
 });
@@ -18,23 +18,18 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  const { request } = event;
-  if (request.method !== 'GET') return;
-
-  const url = new URL(request.url);
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) {
-    return;
-  }
+  const url = new URL(event.request.url);
+  if (url.pathname.startsWith('/api/') || event.request.method !== 'GET') return;
 
   event.respondWith(
-    fetch(request)
+    fetch(event.request)
       .then((res) => {
-        if (res.ok && request.mode === 'navigate') {
+        if (res.ok && url.origin === self.location.origin) {
           const clone = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', clone));
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
         }
         return res;
       })
-      .catch(() => caches.match(request).then((cached) => cached || caches.match('/index.html')))
+      .catch(() => caches.match(event.request))
   );
 });

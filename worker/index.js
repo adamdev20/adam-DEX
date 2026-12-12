@@ -1,104 +1,111 @@
-const MD_API_ORIGIN = 'https://api.mangadex.org';
-const USER_AGENT = 'adamDEX/2.0 (https://reader.adamsnyder.my.id)';
+const ALLOWED_IMAGE_HOSTS = [
+  'uploads.mangadex.org',
+  'mangadex.org',
+];
 
-function isAllowedImageHost(hostname) {
-  return (
-    hostname === 'uploads.mangadex.org' ||
-    hostname.endsWith('.mangadex.org') ||
-    hostname.endsWith('.mangadex.network')
-  );
+function isAllowedImageUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    if (ALLOWED_IMAGE_HOSTS.includes(parsed.hostname)) return true;
+    if (parsed.hostname.endsWith('.mangadex.network')) return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+async function handleMangaDexApi(request) {
+  const incomingUrl = new URL(request.url);
+  const mdPath = incomingUrl.pathname.replace(/^\/api\/md/, '');
+  const targetUrl = new URL(`https://api.mangadex.org${mdPath}`);
+
+  // Preserve ALL array query parameters (translatedLanguage[], contentRating[], includes[], etc.)
+  incomingUrl.searchParams.forEach((value, key) => {
+    targetUrl.searchParams.append(key, value);
+  });
+
+  const mdResponse = await fetch(targetUrl.toString(), {
+    method: 'GET',
+    headers: {
+      'User-Agent': 'adamDEX/7.0 (reader.adamsnyder.my.id)',
+      'Accept': 'application/json',
+    },
+    cf: {
+      cacheTtl: 120,
+      cacheEverything: true,
+    },
+  });
+
+  const headers = new Headers(mdResponse.headers);
+  headers.set('Access-Control-Allow-Origin', '*');
+  headers.set('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  headers.set('Content-Type', 'application/json; charset=utf-8');
+
+  return new Response(mdResponse.body, {
+    status: mdResponse.status,
+    headers,
+  });
+}
+
+async function handleImageProxy(request) {
+  const incomingUrl = new URL(request.url);
+  const target = incomingUrl.searchParams.get('url');
+
+  if (!target || !isAllowedImageUrl(target)) {
+    return new Response('Invalid or disallowed image URL', { status: 400 });
+  }
+
+  const imgResponse = await fetch(target, {
+    headers: {
+      'User-Agent': 'adamDEX/7.0 (reader.adamsnyder.my.id)',
+      'Referer': 'https://mangadex.org/',
+    },
+    cf: {
+      cacheTtl: 86400,
+      cacheEverything: true,
+    },
+  });
+
+  const headers = new Headers();
+  headers.set('Content-Type', imgResponse.headers.get('Content-Type') || 'image/jpeg');
+  headers.set('Cache-Control', 'public, max-age=86400, s-maxage=86400');
+  headers.set('Access-Control-Allow-Origin', '*');
+
+  return new Response(imgResponse.body, {
+    status: imgResponse.status,
+    headers,
+  });
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // 1. Edge Proxy untuk MangaDex JSON API (/api/md/* -> https://api.mangadex.org/*)
+    if (request.method === 'OPTIONS') {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Methods': 'GET, OPTIONS',
+          'Access-Control-Allow-Headers': 'Content-Type',
+        },
+      });
+    }
+
     if (url.pathname.startsWith('/api/md/')) {
-      const targetPath = url.pathname.slice('/api/md'.length);
-      const targetUrl = `${MD_API_ORIGIN}${targetPath}${url.search}`;
-
-      try {
-        const upstream = await fetch(targetUrl, {
-          method: 'GET',
-          headers: {
-            Accept: 'application/json',
-            'User-Agent': USER_AGENT,
-          },
-        });
-
-        const body = await upstream.text();
-        return new Response(body, {
-          status: upstream.status,
-          headers: {
-            'Content-Type':
-              upstream.headers.get('Content-Type') ||
-              'application/json; charset=utf-8',
-            'Cache-Control': upstream.ok ? 'public, max-age=120' : 'no-store',
-          },
-        });
-      } catch (err) {
-        return new Response(
-          JSON.stringify({
-            result: 'error',
-            message: err.message || 'Upstream fetch failed',
-          }),
-          {
-            status: 502,
-            headers: { 'Content-Type': 'application/json; charset=utf-8' },
-          }
-        );
-      }
+      return handleMangaDexApi(request);
     }
 
-    // 2. Edge Proxy untuk Cover & Halaman Chapter (/api/img?url=...)
     if (url.pathname === '/api/img') {
-      const rawTarget = url.searchParams.get('url');
-      if (!rawTarget) {
-        return new Response('Missing url parameter', { status: 400 });
-      }
-
-      let parsedTarget;
-      try {
-        parsedTarget = new URL(rawTarget);
-      } catch {
-        return new Response('Invalid url parameter', { status: 400 });
-      }
-
-      if (
-        (parsedTarget.protocol !== 'https:' && parsedTarget.protocol !== 'http:') ||
-        !isAllowedImageHost(parsedTarget.hostname)
-      ) {
-        return new Response('Host not allowed', { status: 403 });
-      }
-
-      try {
-        const imgRes = await fetch(parsedTarget.toString(), {
-          method: 'GET',
-          headers: {
-            'User-Agent': USER_AGENT,
-            Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
-          },
-        });
-
-        return new Response(imgRes.body, {
-          status: imgRes.status,
-          headers: {
-            'Content-Type': imgRes.headers.get('Content-Type') || 'image/jpeg',
-            'Cache-Control': imgRes.ok ? 'public, max-age=86400' : 'no-store',
-          },
-        });
-      } catch {
-        return new Response('Failed to fetch image', { status: 502 });
-      }
+      return handleImageProxy(request);
     }
 
-    // 3. Static Frontend Assets & Clean History SPA Fallback
-    const assetResponse = await env.ASSETS.fetch(request);
-    if (assetResponse.status === 404 && !url.pathname.includes('.')) {
-      const indexUrl = new URL('/index.html', url.origin);
-      return env.ASSETS.fetch(new Request(indexUrl, request));
+    // Serve static Vite SPA assets via Cloudflare Workers Assets binding
+    if (env && env.ASSETS) {
+      return env.ASSETS.fetch(request);
     }
-    return assetResponse;
+
+    return new Response('Not Found', { status: 404 });
   },
 };

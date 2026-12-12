@@ -1,51 +1,40 @@
-import React from 'react';
-import { cleanSlug, proxyImageUrl } from '../lib/mangaApi';
+import { BookmarkCheck } from 'lucide-react';
 
-export default function MangaCard({ item, onNavigate, badgeText }) {
-  const slug = cleanSlug(item.endpoint || item.manga_slug || item.slug);
-  const title = item.title || item.manga_title || 'Untitled';
-  const thumb = proxyImageUrl(item.thumb || item.manga_thumb || '');
-  const type = (item.type || item.manga_type || 'Manga').toUpperCase();
-  const meta = item.chapter || item.newest_chapter || badgeText || item.status || '';
-
+export function MangaCard({ manga, onSelect, isBookmarked = false, subtitle = null }) {
   return (
-    <a
-      href={`/manga/${encodeURIComponent(slug)}`}
-      onClick={(e) => {
-        e.preventDefault();
-        onNavigate(`/manga/${encodeURIComponent(slug)}`);
-      }}
-      className="group flex flex-col gap-2.5"
+    <button
+      type="button"
+      onClick={() => onSelect(manga.id)}
+      className="group flex flex-col text-left focus:outline-none"
     >
-      <div className="relative aspect-[2/3] w-full rounded-lg overflow-hidden bg-[#111114]">
-        {thumb ? (
+      <div className="relative aspect-[2/3] w-full overflow-hidden rounded-md border border-zinc-800/80 bg-zinc-900">
+        {manga.coverUrl ? (
           <img
-            src={thumb}
-            alt={title}
+            src={manga.coverUrl}
+            alt={manga.title}
             loading="lazy"
-            className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+            className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
           />
         ) : (
-          <div className="w-full h-full flex items-center justify-center font-mono text-[11px] text-[#6E6E78]">
-            NO COVER
+          <div className="flex h-full w-full items-center justify-center p-3 text-center text-xs text-zinc-600">
+            No Cover
           </div>
         )}
 
-        <span className="absolute top-2 left-2 bg-black/70 backdrop-blur-sm text-white/95 rounded px-1.5 py-0.5 font-mono text-[10px] font-medium tracking-wide">
-          {type}
-        </span>
-      </div>
-
-      <div className="space-y-1 px-0.5">
-        <h3 className="font-sans text-[13px] sm:text-sm font-medium text-white/90 group-hover:text-white leading-snug line-clamp-2 transition-colors">
-          {title}
-        </h3>
-        {meta && (
-          <div className="font-mono text-[11px] text-[#7E7E8A] truncate">
-            {meta}
-          </div>
+        {isBookmarked && (
+          <span className="absolute top-2 right-2 rounded border border-zinc-700/80 bg-zinc-950/90 p-1 text-zinc-200">
+            <BookmarkCheck className="h-3 w-3" strokeWidth={1.75} />
+          </span>
         )}
       </div>
-    </a>
+
+      <h3 className="mt-2 line-clamp-2 text-xs font-medium leading-snug text-zinc-200 transition-colors group-hover:text-white">
+        {manga.title}
+      </h3>
+
+      <p className="mt-0.5 line-clamp-1 font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+        {subtitle || manga.status}
+      </p>
+    </button>
   );
 }

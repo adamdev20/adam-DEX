@@ -1,245 +1,184 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import AvatarBox from '../components/AvatarBox';
-import RoleBadge from '../components/RoleBadge';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowUpDown,
+  BookOpen,
+  Bookmark,
+  BookmarkCheck,
+  Loader2,
+  MessageSquare,
+  Search,
+  Send,
+  Star,
+  Trash2,
+} from 'lucide-react';
+import { fetchAllFeedChapters, getMangaDetail } from '../lib/mangaApi';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
-import { useLibrary } from '../context/LibraryContext';
-import { cleanSlug, getMangaDetail, proxyImageUrl } from '../lib/mangaApi';
-import { supabase } from '../lib/supabase';
 
-const STATUS_OPTIONS = [
-  { value: 'reading', label: 'Reading' },
-  { value: 'plan', label: 'Plan to Read' },
-  { value: 'completed', label: 'Completed' },
-  { value: 'dropped', label: 'Dropped' },
-];
+export function DetailPage({ mangaId, onBack, onReadChapter }) {
+  const { user, isAdmin, bookmarks, history, toggleBookmark, setAuthModalOpen } = useAuth();
 
-export default function DetailPage({ slug, onNavigate, lang, onLangChange }) {
-  const { user, isStaff, setAuthModalOpen } = useAuth();
-  const {
-    bookmarks,
-    historyMap,
-    featuredManga,
-    saveBookmark,
-    removeBookmark,
-    pinFeaturedManga,
-    unpinFeaturedManga,
-  } = useLibrary();
+  const [manga, setManga] = useState(null);
+  const [chapters, setChapters] = useState([]);
+  const [loadingManga, setLoadingManga] = useState(true);
+  const [loadingChapters, setLoadingChapters] = useState(true);
+  const [chapterError, setChapterError] = useState('');
 
-  const [detail, setDetail] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [chapterFilter, setChapterFilter] = useState('');
-  const [sortAsc, setSortAsc] = useState(false);
-  const [dedupeChapters, setDedupeChapters] = useState(false);
-  const [bookmarkNotice, setBookmarkNotice] = useState('');
-  const [synopsisExpanded, setSynopsisExpanded] = useState(false);
-  const [pinBusy, setPinBusy] = useState(false);
+  // Chapter list controls
+  const [langFilter, setLangFilter] = useState('all');
+  const [chapterQuery, setChapterQuery] = useState('');
+  const [sortDesc, setSortDesc] = useState(true);
+  const [descExpanded, setDescExpanded] = useState(false);
 
-  // Community Ratings & Comments
-  const [avgRating, setAvgRating] = useState(null);
-  const [ratingCount, setRatingCount] = useState(0);
-  const [myRating, setMyRating] = useState(0);
+  // Community: Ratings & Comments
+  const [avgRating, setAvgRating] = useState({ avg: 0, count: 0 });
+  const [userRating, setUserRating] = useState(0);
   const [comments, setComments] = useState([]);
   const [commentText, setCommentText] = useState('');
-  const [postingComment, setPostingComment] = useState(false);
-
-  const cleanedSlug = cleanSlug(slug);
-
-  const loadCommunityData = useCallback(async () => {
-    if (!supabase || !cleanedSlug) return;
-
-    const [ratingsRes, commentsRes] = await Promise.all([
-      supabase
-        .from('manga_ratings')
-        .select('user_id, score')
-        .eq('manga_slug', cleanedSlug),
-      supabase
-        .from('manga_comments')
-        .select('id, user_id, content, created_at, profiles(username, avatar_url, role)')
-        .eq('manga_slug', cleanedSlug)
-        .order('created_at', { ascending: false })
-        .limit(50),
-    ]);
-
-    if (Array.isArray(ratingsRes.data)) {
-      const list = ratingsRes.data;
-      setRatingCount(list.length);
-      if (list.length > 0) {
-        const sum = list.reduce((acc, r) => acc + r.score, 0);
-        setAvgRating((sum / list.length).toFixed(1));
-      } else {
-        setAvgRating(null);
-      }
-      if (user) {
-        const mine = list.find((r) => r.user_id === user.id);
-        setMyRating(mine ? mine.score : 0);
-      } else {
-        setMyRating(0);
-      }
-    }
-
-    if (Array.isArray(commentsRes.data)) {
-      setComments(commentsRes.data);
-    }
-  }, [cleanedSlug, user]);
+  const [submittingComment, setSubmittingComment] = useState(false);
 
   useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError('');
-    setSynopsisExpanded(false);
+    let cancelled = false;
+    setLoadingManga(true);
+    setLoadingChapters(true);
+    setChapterError('');
 
-    getMangaDetail(cleanedSlug, lang)
+    getMangaDetail(mangaId)
       .then((data) => {
-        if (!active) return;
-        setDetail(data);
-        if (Array.isArray(data?.chapter)) {
-          try {
-            sessionStorage.setItem(
-              `chapters_${cleanedSlug}_${lang}`,
-              JSON.stringify({
-                mangaTitle: data.title,
-                mangaThumb: data.thumb,
-                chapters: data.chapter,
-              })
-            );
-          } catch {}
+        if (!cancelled) setManga(data);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingManga(false);
+      });
+
+    // Fetch ALL chapters across ID & EN (and fallback all langs if empty)
+    fetchAllFeedChapters(mangaId, ['id', 'en'])
+      .then(async (list) => {
+        if (cancelled) return;
+        if (list.length === 0) {
+          const allLangsList = await fetchAllFeedChapters(mangaId, []);
+          if (!cancelled) setChapters(allLangsList);
+        } else {
+          setChapters(list);
         }
       })
       .catch((err) => {
-        if (!active) return;
-        setError(err.message || 'Gagal memuat detail komik.');
+        if (!cancelled) setChapterError(err.message || 'Gagal memuat daftar chapter.');
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!cancelled) setLoadingChapters(false);
       });
-
-    loadCommunityData();
 
     return () => {
-      active = false;
+      cancelled = true;
     };
-  }, [cleanedSlug, lang, loadCommunityData]);
+  }, [mangaId]);
 
-  const currentBookmark = bookmarks.find(
-    (b) => cleanSlug(b.manga_slug) === cleanedSlug
-  );
-  const isPinnedFeatured = featuredManga.some(
-    (f) => cleanSlug(f.manga_slug) === cleanedSlug
-  );
-  const mangaHistory = historyMap[cleanedSlug];
-  const readChaptersSet = useMemo(
-    () => new Set(mangaHistory?.read_chapters || []),
-    [mangaHistory]
-  );
+  // Load ratings & comments
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+
+    supabase
+      .from('manga_ratings')
+      .select('user_id, score')
+      .eq('manga_id', mangaId)
+      .then(({ data }) => {
+        if (!data) return;
+        const count = data.length;
+        const avg = count ? data.reduce((acc, r) => acc + r.score, 0) / count : 0;
+        setAvgRating({ avg, count });
+        if (user) {
+          const mine = data.find((r) => r.user_id === user.id);
+          setUserRating(mine ? mine.score : 0);
+        }
+      });
+
+    supabase
+      .from('manga_comments')
+      .select('id, content, created_at, user_id, profiles(username, role)')
+      .eq('manga_id', mangaId)
+      .eq('is_hidden', false)
+      .order('created_at', { ascending: false })
+      .then(({ data }) => {
+        if (data) setComments(data);
+      });
+  }, [mangaId, user]);
+
+  const availableLangs = useMemo(() => {
+    const set = new Set(chapters.map((c) => c.lang));
+    return ['all', ...Array.from(set)];
+  }, [chapters]);
 
   const filteredChapters = useMemo(() => {
-    let rawList = Array.isArray(detail?.chapter) ? [...detail.chapter] : [];
-
-    if (dedupeChapters) {
-      const seen = new Set();
-      rawList = rawList.filter((ch) => {
-        const key = String(ch.chapter_num || ch.chapter_endpoint);
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
-    }
-
-    const ordered = sortAsc ? rawList.reverse() : rawList;
-    if (!chapterFilter.trim()) return ordered;
-    const q = chapterFilter.toLowerCase();
-    return ordered.filter(
-      (ch) =>
-        (ch.chapter_title || '').toLowerCase().includes(q) ||
-        (ch.group_name || '').toLowerCase().includes(q)
-    );
-  }, [detail, sortAsc, dedupeChapters, chapterFilter]);
-
-  const handleBookmarkAction = async (status = 'reading') => {
-    if (!detail) return;
-    setBookmarkNotice('');
-    try {
-      await saveBookmark(
-        {
-          slug: cleanedSlug,
-          title: detail.title,
-          thumb: detail.thumb,
-          type: detail.type,
-        },
-        status
-      );
-      setBookmarkNotice(
-        user ? 'Tersimpan di Cloud Library.' : 'Tersimpan di browser lokal.'
-      );
-    } catch (err) {
-      setBookmarkNotice(err.message);
-    }
-  };
-
-  const handleToggleFeatured = async () => {
-    if (!detail || !isStaff) return;
-    setPinBusy(true);
-    setBookmarkNotice('');
-    try {
-      if (isPinnedFeatured) {
-        await unpinFeaturedManga(cleanedSlug);
-        setBookmarkNotice('Dihapus dari Pilihan Editor.');
-      } else {
-        await pinFeaturedManga({
-          slug: cleanedSlug,
-          title: detail.title,
-          thumb: detail.thumb,
-          type: detail.type,
-          note: 'PILIHAN EDITOR',
-        });
-        setBookmarkNotice('Disematkan ke Pilihan Editor di Beranda.');
+    const filtered = chapters.filter((ch) => {
+      if (langFilter !== 'all' && ch.lang !== langFilter) return false;
+      if (chapterQuery.trim()) {
+        const q = chapterQuery.trim().toLowerCase();
+        const matchNum = ch.chapter.toLowerCase().includes(q);
+        const matchTitle = ch.title.toLowerCase().includes(q);
+        return matchNum || matchTitle;
       }
-    } catch (err) {
-      setBookmarkNotice(err.message);
-    } finally {
-      setPinBusy(false);
-    }
-  };
+      return true;
+    });
 
-  const handleRateManga = async (scoreVal) => {
-    if (!user) {
+    return sortDesc ? [...filtered].reverse() : filtered;
+  }, [chapters, langFilter, chapterQuery, sortDesc]);
+
+  const isBookmarked = bookmarks.some((b) => b.manga_id === mangaId);
+  const savedHistory = history.find((h) => h.manga_id === mangaId);
+
+  const handleRate = async (score) => {
+    if (!user || !supabase) {
       setAuthModalOpen(true);
       return;
     }
-    if (!supabase) return;
-    const score = Number(scoreVal);
-    if (!score) return;
+    setUserRating(score);
+    await supabase.from('manga_ratings').upsert(
+      {
+        manga_id: mangaId,
+        user_id: user.id,
+        score,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'manga_id,user_id' }
+    );
 
-    await supabase.from('manga_ratings').upsert({
-      user_id: user.id,
-      manga_slug: cleanedSlug,
-      score,
-      updated_at: new Date().toISOString(),
-    });
-    await loadCommunityData();
+    const { data } = await supabase
+      .from('manga_ratings')
+      .select('score')
+      .eq('manga_id', mangaId);
+    if (data) {
+      const count = data.length;
+      const avg = count ? data.reduce((acc, r) => acc + r.score, 0) / count : 0;
+      setAvgRating({ avg, count });
+    }
   };
 
   const handlePostComment = async (e) => {
     e.preventDefault();
-    if (!user) {
+    if (!user || !supabase) {
       setAuthModalOpen(true);
       return;
     }
-    if (!supabase || !commentText.trim()) return;
-    setPostingComment(true);
-    try {
-      await supabase.from('manga_comments').insert({
+    if (!commentText.trim()) return;
+
+    setSubmittingComment(true);
+    const { data } = await supabase
+      .from('manga_comments')
+      .insert({
+        manga_id: mangaId,
         user_id: user.id,
-        manga_slug: cleanedSlug,
-        manga_title: detail?.title || cleanedSlug,
         content: commentText.trim(),
-      });
+      })
+      .select('id, content, created_at, user_id, profiles(username, role)')
+      .single();
+
+    if (data) {
+      setComments((prev) => [data, ...prev]);
       setCommentText('');
-      await loadCommunityData();
-    } finally {
-      setPostingComment(false);
     }
+    setSubmittingComment(false);
   };
 
   const handleDeleteComment = async (commentId) => {
@@ -248,450 +187,375 @@ export default function DetailPage({ slug, onNavigate, lang, onLangChange }) {
     setComments((prev) => prev.filter((c) => c.id !== commentId));
   };
 
-  if (loading) {
+  if (loadingManga) {
     return (
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6 animate-pulse">
-        <div className="h-64 rounded-2xl bg-[#111114]" />
-        <div className="h-96 rounded-2xl bg-[#111114]" />
+      <div className="flex min-h-[50dvh] items-center justify-center">
+        <Loader2 className="h-5 w-5 animate-spin text-zinc-500" />
       </div>
     );
   }
 
-  if (error || !detail) {
+  if (!manga) {
     return (
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10">
-        <div className="rounded-xl bg-red-500/10 p-5 font-sans text-sm text-red-200">
-          {error || 'Komik tidak ditemukan.'}
-        </div>
+      <div className="py-12 text-center text-xs text-zinc-400">
+        Manga tidak ditemukan.
       </div>
     );
   }
 
-  const allChapters = Array.isArray(detail.chapter) ? detail.chapter : [];
-  const firstChapter = allChapters[allChapters.length - 1];
-  const resumeEndpoint =
-    mangaHistory?.last_chapter_endpoint ||
-    (firstChapter ? cleanSlug(firstChapter.chapter_endpoint) : '');
-
-  const otherLang = lang === 'id' ? 'en' : 'id';
-  const synopsisParagraphs = detail.synopsis
-    ? detail.synopsis.split(/\n\s*\n/).filter(Boolean)
-    : [];
-  const isLongSynopsis = detail.synopsis && detail.synopsis.length > 340;
+  const firstChapter = chapters[0];
 
   return (
-    <div>
-      {/* Editorial Blurred Hero Header */}
-      <div className="relative overflow-hidden border-b border-white/[0.06]">
-        {detail.thumb && (
-          <img
-            src={proxyImageUrl(detail.thumb)}
-            alt=""
-            aria-hidden="true"
-            className="absolute inset-0 w-full h-full object-cover opacity-20 blur-2xl scale-110 pointer-events-none"
-          />
-        )}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#09090B] via-[#09090B]/80 to-[#09090B]/60 pointer-events-none" />
+    <div className="space-y-8">
+      {/* Back Navigation */}
+      <button
+        type="button"
+        onClick={onBack}
+        className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 transition-colors hover:text-zinc-100"
+      >
+        <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
+        <span>Kembali</span>
+      </button>
 
-        <div className="relative max-w-5xl mx-auto px-4 sm:px-6 pt-5 pb-8 sm:pt-7 sm:pb-10">
-          <a
-            href="/"
-            onClick={(e) => {
-              e.preventDefault();
-              onNavigate('/');
-            }}
-            className="inline-flex items-center gap-1.5 font-sans text-xs text-[#8E8E98] hover:text-white mb-5 transition-colors"
-          >
-            ← Kembali ke Jelajah
-          </a>
-
-          <div className="flex flex-col sm:flex-row gap-5 sm:gap-7 items-start">
-            {/* Poster */}
-            <div className="w-28 sm:w-44 aspect-[2/3] shrink-0 rounded-xl overflow-hidden bg-[#111114] shadow-2xl">
-              {detail.thumb ? (
-                <img
-                  src={proxyImageUrl(detail.thumb)}
-                  alt={detail.title}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center font-mono text-xs text-[#6E6E78]">
-                  NO COVER
-                </div>
-              )}
-            </div>
-
-            {/* Metadata & Primary Actions */}
-            <div className="flex-1 min-w-0 space-y-3.5">
-              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-                <span className="px-2 py-0.5 rounded bg-white text-[#09090B] font-bold">
-                  {detail.type}
-                </span>
-                <span className="px-2 py-0.5 rounded bg-white/10 text-white/90">
-                  {detail.status}
-                </span>
-                {detail.year && <span className="text-[#8E8E98]">{detail.year}</span>}
-                <span className="text-white/90">
-                  ★ {avgRating ? `${avgRating}/10 (${ratingCount})` : 'Belum ada rating'}
-                </span>
-              </div>
-
-              <div>
-                <h1 className="font-sans text-xl sm:text-3xl font-bold tracking-tight text-white leading-snug">
-                  {detail.title}
-                </h1>
-                {detail.alt_title && (
-                  <p className="font-sans text-xs sm:text-sm text-[#8E8E98] mt-1">
-                    {detail.alt_title}
-                  </p>
-                )}
-              </div>
-
-              <div className="font-sans text-xs text-[#8E8E98]">
-                Author: <span className="text-white/90">{detail.author}</span>
-              </div>
-
-              {/* Action Bar */}
-              <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                {resumeEndpoint && (
-                  <a
-                    href={`/read/${encodeURIComponent(resumeEndpoint)}?manga=${encodeURIComponent(cleanedSlug)}`}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      onNavigate(
-                        `/read/${encodeURIComponent(resumeEndpoint)}?manga=${encodeURIComponent(cleanedSlug)}`
-                      );
-                    }}
-                    className="px-5 py-2.5 rounded-xl bg-white text-[#09090B] hover:bg-white/90 font-sans text-xs font-semibold transition-colors"
-                  >
-                    {mangaHistory
-                      ? `Lanjut: ${mangaHistory.last_chapter_title}`
-                      : `Mulai Baca (${firstChapter?.chapter_title || 'Ch. 1'})`}
-                  </a>
-                )}
-
-                {currentBookmark ? (
-                  <div className="inline-flex items-center gap-1.5">
-                    <select
-                      value={currentBookmark.status}
-                      onChange={(e) => handleBookmarkAction(e.target.value)}
-                      disabled={!user}
-                      className="rounded-xl bg-[#111114] px-3 py-2.5 font-sans text-xs text-white focus:outline-none"
-                    >
-                      {STATUS_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => removeBookmark(cleanedSlug)}
-                      className="px-3 py-2.5 rounded-xl bg-[#111114] hover:text-red-300 font-sans text-xs text-[#8E8E98] transition-colors"
-                    >
-                      Hapus
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => handleBookmarkAction('reading')}
-                    className="px-4 py-2.5 rounded-xl bg-[#111114] hover:bg-[#18181D] font-sans text-xs font-medium text-white transition-colors"
-                  >
-                    + Library
-                  </button>
-                )}
-
-                <select
-                  aria-label="Beri Skor"
-                  value={myRating || ''}
-                  onChange={(e) => handleRateManga(e.target.value)}
-                  className="rounded-xl bg-[#111114] hover:bg-[#18181D] px-3 py-2.5 font-mono text-xs text-white focus:outline-none"
-                >
-                  <option value="">{myRating ? `Skor Kamu: ${myRating}/10` : '★ Beri Rating'}</option>
-                  {[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => (
-                    <option key={n} value={n}>
-                      ★ {n} / 10
-                    </option>
-                  ))}
-                </select>
-
-                {isStaff && (
-                  <button
-                    type="button"
-                    disabled={pinBusy}
-                    onClick={handleToggleFeatured}
-                    className={`px-3.5 py-2.5 rounded-xl font-mono text-[11px] font-semibold transition-colors ${
-                      isPinnedFeatured
-                        ? 'bg-white/20 text-white'
-                        : 'bg-[#111114] text-[#8E8E98] hover:text-white'
-                    }`}
-                  >
-                    {isPinnedFeatured ? '★ Editor Pick' : '☆ Pin Pick'}
-                  </button>
-                )}
-              </div>
-
-              {bookmarkNotice && (
-                <div className="inline-block rounded-lg font-sans text-xs text-white bg-white/10 px-3 py-1.5">
-                  {bookmarkNotice}
-                </div>
-              )}
-            </div>
-          </div>
+      {/* Editorial Header */}
+      <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
+        <div className="mx-auto w-36 shrink-0 overflow-hidden rounded-md border border-zinc-800 bg-zinc-900 sm:mx-0 sm:w-44">
+          {manga.coverUrl && (
+            <img
+              src={manga.coverUrl}
+              alt={manga.title}
+              className="aspect-[2/3] w-full object-cover"
+            />
+          )}
         </div>
-      </div>
 
-      {/* Main Content Body */}
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-7 space-y-8">
-        {/* Sinopsis & Genre */}
-        <section className="space-y-4">
-          {Array.isArray(detail.genre_list) && detail.genre_list.length > 0 && (
+        <div className="min-w-0 flex-1 space-y-3">
+          <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+            <span className="rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5">
+              {manga.status}
+            </span>
+            {manga.year && <span>{manga.year}</span>}
+            <span>· {manga.author}</span>
+          </div>
+
+          <h1 className="text-lg font-semibold leading-snug tracking-tight text-zinc-100 sm:text-xl">
+            {manga.title}
+          </h1>
+
+          {/* Tags */}
+          {manga.tags.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
-              {detail.genre_list.map((g, i) => (
+              {manga.tags.map((tag) => (
                 <span
-                  key={`${g.genre_name}-${i}`}
-                  className="px-2.5 py-1 rounded-md bg-[#111114] font-sans text-xs text-white/80"
+                  key={tag}
+                  className="rounded border border-zinc-800/80 bg-zinc-950 px-2 py-0.5 text-[11px] text-zinc-400"
                 >
-                  {g.genre_name}
+                  {tag}
                 </span>
               ))}
             </div>
           )}
 
-          {synopsisParagraphs.length > 0 && (
-            <div className="space-y-2 max-w-3xl">
-              <div
-                className={`font-sans text-xs sm:text-sm text-white/80 leading-relaxed space-y-2.5 ${
-                  !synopsisExpanded && isLongSynopsis ? 'line-clamp-4' : ''
-                }`}
-              >
-                {synopsisParagraphs.map((para, i) => (
-                  <p key={i}>{para}</p>
-                ))}
-              </div>
-              {isLongSynopsis && (
-                <button
-                  type="button"
-                  onClick={() => setSynopsisExpanded((v) => !v)}
-                  className="font-sans text-xs font-medium text-white hover:underline underline-offset-4"
-                >
-                  {synopsisExpanded ? 'Tampilkan lebih ringkas' : 'Baca sinopsis lengkap'}
-                </button>
-              )}
-            </div>
-          )}
-        </section>
-
-        {/* Daftar Chapter Editorial */}
-        <section className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/[0.06]">
-            <div className="flex items-center gap-2">
+          {/* Synopsis */}
+          <div>
+            <p
+              className={`text-xs leading-relaxed text-zinc-400 ${
+                descExpanded ? '' : 'line-clamp-3'
+              }`}
+            >
+              {manga.description}
+            </p>
+            {manga.description.length > 180 && (
               <button
                 type="button"
-                onClick={() => onLangChange(lang)}
-                className="px-3 py-1.5 rounded-lg bg-white text-[#09090B] font-sans text-xs font-semibold"
+                onClick={() => setDescExpanded((p) => !p)}
+                className="mt-1 font-mono text-[10px] uppercase tracking-wider text-zinc-300 hover:underline"
               >
-                {lang === 'id' ? 'Indonesia' : 'English'} ({allChapters.length})
+                {descExpanded ? 'Ringkas' : 'Selengkapnya'}
               </button>
-              <button
-                type="button"
-                onClick={() => onLangChange(otherLang)}
-                className="px-3 py-1.5 rounded-lg bg-[#111114] hover:bg-[#18181D] text-[#8E8E98] hover:text-white font-sans text-xs font-medium transition-colors"
-              >
-                {otherLang === 'id' ? 'Indonesia' : 'English'} (
-                {detail.alt_chapters_count ?? 0})
-              </button>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={chapterFilter}
-                onChange={(e) => setChapterFilter(e.target.value)}
-                placeholder="Cari chapter..."
-                className="flex-1 sm:w-44 bg-[#111114] rounded-lg px-3 py-1.5 font-sans text-xs text-white placeholder:text-[#6E6E78] focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={() => setDedupeChapters((d) => !d)}
-                title="Sembunyikan grup scanlation duplikat"
-                className={`px-2.5 py-1.5 rounded-lg font-mono text-xs shrink-0 transition-colors ${
-                  dedupeChapters
-                    ? 'bg-white text-[#09090B] font-semibold'
-                    : 'bg-[#111114] text-[#8E8E98] hover:text-white'
-                }`}
-              >
-                1/Ch
-              </button>
-              <button
-                type="button"
-                onClick={() => setSortAsc((s) => !s)}
-                className="px-2.5 py-1.5 rounded-lg bg-[#111114] hover:bg-[#18181D] font-mono text-xs text-white/90 shrink-0"
-              >
-                {sortAsc ? 'Ch. 1 ↑' : 'Terbaru ↓'}
-              </button>
-            </div>
+            )}
           </div>
 
-          <div className="rounded-xl bg-[#111114] overflow-hidden max-h-[560px] overflow-y-auto divide-y divide-white/[0.05]">
-            {allChapters.length === 0 ? (
-              <div className="p-10 text-center space-y-3">
-                <div className="font-sans text-xs sm:text-sm text-[#8E8E98]">
-                  Belum ada chapter Bahasa {lang === 'id' ? 'Indonesia' : 'Inggris'}.
+          {/* Primary Actions */}
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {savedHistory ? (
+              <button
+                type="button"
+                onClick={() =>
+                  onReadChapter({
+                    mangaId,
+                    chapterId: savedHistory.chapter_id,
+                    initialPage: savedHistory.last_page_number,
+                  })
+                }
+                className="inline-flex h-9 items-center gap-2 rounded-md bg-zinc-100 px-4 text-xs font-medium text-zinc-950 transition-colors hover:bg-white"
+              >
+                <BookOpen className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>
+                  Lanjut Ch. {savedHistory.chapter_number} (Hal.{' '}
+                  {savedHistory.last_page_number})
+                </span>
+              </button>
+            ) : (
+              firstChapter && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onReadChapter({
+                      mangaId,
+                      chapterId: firstChapter.id,
+                      initialPage: 1,
+                    })
+                  }
+                  className="inline-flex h-9 items-center gap-2 rounded-md bg-zinc-100 px-4 text-xs font-medium text-zinc-950 transition-colors hover:bg-white"
+                >
+                  <BookOpen className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  <span>Baca Ch. {firstChapter.chapter}</span>
+                </button>
+              )
+            )}
+
+            <button
+              type="button"
+              onClick={() => toggleBookmark(manga)}
+              className={`inline-flex h-9 items-center gap-2 rounded-md border px-3.5 text-xs font-medium transition-colors ${
+                isBookmarked
+                  ? 'border-zinc-700 bg-zinc-900 text-zinc-100'
+                  : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-700'
+              }`}
+            >
+              {isBookmarked ? (
+                <>
+                  <BookmarkCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  <span>Tersimpan</span>
+                </>
+              ) : (
+                <>
+                  <Bookmark className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  <span>Bookmark</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          {/* Star Rating Row */}
+          <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-zinc-400">
+            <div className="flex items-center gap-1">
+              {[1, 2, 3, 4, 5].map((star) => (
+                <button
+                  key={star}
+                  type="button"
+                  onClick={() => handleRate(star)}
+                  className="p-0.5 text-zinc-500 transition-colors hover:text-zinc-100"
+                >
+                  <Star
+                    className={`h-3.5 w-3.5 ${
+                      star <= (userRating || Math.round(avgRating.avg))
+                        ? 'fill-zinc-100 text-zinc-100'
+                        : ''
+                    }`}
+                    strokeWidth={1.75}
+                  />
+                </button>
+              ))}
+            </div>
+            <span className="font-mono text-[11px] text-zinc-400">
+              {avgRating.avg.toFixed(1)} ({avgRating.count})
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Chapter List Section */}
+      <section className="space-y-3">
+        <div className="flex flex-col gap-2.5 border-b border-zinc-800 pb-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2">
+            <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-zinc-200">
+              Chapters
+            </h2>
+            <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+              {filteredChapters.length}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Language Filter */}
+            <div className="flex items-center rounded-md border border-zinc-800 bg-zinc-950 p-0.5">
+              {availableLangs.map((lang) => (
+                <button
+                  key={lang}
+                  type="button"
+                  onClick={() => setLangFilter(lang)}
+                  className={`rounded px-2 py-1 font-mono text-[10px] uppercase transition-colors ${
+                    langFilter === lang
+                      ? 'bg-zinc-800 text-zinc-100'
+                      : 'text-zinc-500 hover:text-zinc-300'
+                  }`}
+                >
+                  {lang}
+                </button>
+              ))}
+            </div>
+
+            {/* Chapter Search */}
+            <div className="relative flex-1 sm:w-40">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500"
+                strokeWidth={1.75}
+              />
+              <input
+                type="text"
+                value={chapterQuery}
+                onChange={(e) => setChapterQuery(e.target.value)}
+                placeholder="No. ch..."
+                className="h-8 w-full rounded-md border border-zinc-800 bg-zinc-950 pr-2.5 pl-8 text-xs text-zinc-200 placeholder-zinc-600 focus:border-zinc-700 focus:outline-none"
+              />
+            </div>
+
+            {/* Sort Order */}
+            <button
+              type="button"
+              onClick={() => setSortDesc((p) => !p)}
+              title="Urutkan chapter"
+              className="flex h-8 items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 font-mono text-[10px] uppercase text-zinc-300 hover:border-zinc-700"
+            >
+              <ArrowUpDown className="h-3 w-3" strokeWidth={1.75} />
+              <span>{sortDesc ? 'Newest' : 'Oldest'}</span>
+            </button>
+          </div>
+        </div>
+
+        {loadingChapters ? (
+          <div className="flex items-center justify-center gap-2 py-10 text-xs text-zinc-400">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <span>Mengambil seluruh daftar chapter...</span>
+          </div>
+        ) : chapterError ? (
+          <div className="rounded-md border border-zinc-800 bg-[#111113] p-6 text-center text-xs text-zinc-400">
+            {chapterError}
+          </div>
+        ) : filteredChapters.length === 0 ? (
+          <div className="rounded-md border border-zinc-800 bg-[#111113] p-6 text-center text-xs text-zinc-400">
+            Tidak ada chapter yang cocok dengan filter ini.
+          </div>
+        ) : (
+          <div className="divide-y divide-zinc-800/70 rounded-md border border-zinc-800 bg-[#111113]">
+            {filteredChapters.map((ch) => {
+              const isLastRead = savedHistory?.chapter_id === ch.id;
+              return (
+                <button
+                  key={ch.id}
+                  type="button"
+                  onClick={() =>
+                    onReadChapter({
+                      mangaId,
+                      chapterId: ch.id,
+                      initialPage: isLastRead ? savedHistory.last_page_number : 1,
+                    })
+                  }
+                  className="flex w-full items-center justify-between gap-3 px-3.5 py-3 text-left transition-colors hover:bg-zinc-900/90"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-semibold text-zinc-100">
+                        Ch. {ch.chapter}
+                      </span>
+                      <span className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[9px] uppercase text-zinc-400">
+                        {ch.lang}
+                      </span>
+                      {isLastRead && (
+                        <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-zinc-950">
+                          Last Read
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 truncate text-xs text-zinc-400">
+                      {ch.title || ch.groupName}
+                    </p>
+                  </div>
+
+                  <div className="shrink-0 text-right font-mono text-[10px] text-zinc-500">
+                    <div>{ch.pages} hal</div>
+                    <div className="mt-0.5 hidden sm:block">{ch.groupName}</div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Comments Section */}
+      <section className="space-y-4">
+        <div className="flex items-center gap-2 border-b border-zinc-800 pb-2.5">
+          <MessageSquare className="h-3.5 w-3.5 text-zinc-400" strokeWidth={1.75} />
+          <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-zinc-200">
+            Discussion ({comments.length})
+          </h2>
+        </div>
+
+        <form onSubmit={handlePostComment} className="flex gap-2">
+          <input
+            type="text"
+            value={commentText}
+            onChange={(e) => setCommentText(e.target.value)}
+            placeholder={
+              user ? 'Tulis komentar...' : 'Sign in untuk ikut berkomentar...'
+            }
+            className="h-9 flex-1 rounded-md border border-zinc-800 bg-zinc-950 px-3 text-xs text-zinc-100 placeholder-zinc-600 focus:border-zinc-700 focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={submittingComment}
+            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-zinc-100 px-3.5 text-xs font-medium text-zinc-950 transition-colors hover:bg-white disabled:opacity-50"
+          >
+            <Send className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <span className="hidden sm:inline">Kirim</span>
+          </button>
+        </form>
+
+        <div className="space-y-2.5">
+          {comments.length === 0 ? (
+            <p className="py-4 text-center text-xs text-zinc-500">
+              Belum ada komentar untuk judul ini.
+            </p>
+          ) : (
+            comments.map((c) => (
+              <div
+                key={c.id}
+                className="flex items-start justify-between gap-3 rounded-md border border-zinc-800/80 bg-[#111113] p-3"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[11px] font-medium text-zinc-200">
+                      @{c.profiles?.username || 'reader'}
+                    </span>
+                    {c.profiles?.role && c.profiles.role !== 'user' && (
+                      <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[9px] uppercase text-zinc-300">
+                        {c.profiles.role}
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-zinc-300">
+                    {c.content}
+                  </p>
                 </div>
-                {detail.alt_chapters_count > 0 && (
+
+                {(isAdmin || user?.id === c.user_id) && (
                   <button
                     type="button"
-                    onClick={() => onLangChange(otherLang)}
-                    className="px-4 py-2 rounded-lg bg-white text-[#09090B] font-sans text-xs font-semibold"
+                    onClick={() => handleDeleteComment(c.id)}
+                    aria-label="Hapus komentar"
+                    className="rounded p-1 text-zinc-500 hover:bg-zinc-900 hover:text-red-400"
                   >
-                    Buka {detail.alt_chapters_count} Chapter Bahasa{' '}
-                    {otherLang === 'id' ? 'Indonesia' : 'Inggris'} →
+                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                   </button>
                 )}
               </div>
-            ) : filteredChapters.length === 0 ? (
-              <div className="p-8 text-center font-sans text-xs text-[#8E8E98]">
-                Chapter tidak ditemukan.
-              </div>
-            ) : (
-              filteredChapters.map((ch, idx) => {
-                const ep = cleanSlug(ch.chapter_endpoint);
-                const isRead = readChaptersSet.has(ep);
-                const isLastRead =
-                  cleanSlug(mangaHistory?.last_chapter_endpoint) === ep;
-
-                return (
-                  <a
-                    key={`${ep}-${idx}`}
-                    href={`/read/${encodeURIComponent(ep)}?manga=${encodeURIComponent(cleanedSlug)}`}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      onNavigate(
-                        `/read/${encodeURIComponent(ep)}?manga=${encodeURIComponent(cleanedSlug)}`
-                      );
-                    }}
-                    className={`flex items-center justify-between gap-3 px-4 sm:px-5 py-3 hover:bg-white/[0.04] transition-colors ${
-                      isRead ? 'text-[#6E6E78]' : 'text-white/95'
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="font-sans text-xs sm:text-sm font-medium truncate">
-                        {ch.chapter_title}
-                      </div>
-                      {(ch.group_name || ch.publish_date) && (
-                        <div className="font-sans text-[11px] text-[#6E6E78] truncate mt-0.5">
-                          {[ch.group_name, ch.publish_date]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0 font-mono text-[10px]">
-                      {isLastRead && (
-                        <span className="px-2 py-0.5 rounded bg-white text-[#09090B] font-bold">
-                          TERAKHIR
-                        </span>
-                      )}
-                      {isRead && !isLastRead && (
-                        <span className="px-1.5 py-0.5 rounded bg-white/[0.05] text-[#8E8E98]">
-                          DIBACA
-                        </span>
-                      )}
-                      <span className="text-[#6E6E78]">→</span>
-                    </div>
-                  </a>
-                );
-              })
-            )}
-          </div>
-        </section>
-
-        {/* Diskusi Komunitas */}
-        <section className="space-y-4 pt-2">
-          <h2 className="font-sans text-xs font-semibold uppercase tracking-wider text-[#8E8E98]">
-            Diskusi Pembaca ({comments.length})
-          </h2>
-
-          <form onSubmit={handlePostComment} className="flex flex-col sm:flex-row gap-2.5">
-            <input
-              type="text"
-              maxLength={1000}
-              value={commentText}
-              onChange={(e) => setCommentText(e.target.value)}
-              placeholder={
-                user
-                  ? 'Tulis pendapatmu tentang komik ini...'
-                  : 'Login untuk ikut berdiskusi...'
-              }
-              className="flex-1 bg-[#111114] rounded-xl px-4 py-2.5 font-sans text-xs sm:text-sm text-white placeholder:text-[#6E6E78] focus:outline-none focus:ring-1 focus:ring-white/25"
-            />
-            <button
-              type="submit"
-              disabled={postingComment || !commentText.trim()}
-              className="px-5 py-2.5 rounded-xl bg-white text-[#09090B] hover:bg-white/90 font-sans text-xs font-semibold disabled:opacity-40 shrink-0"
-            >
-              {postingComment ? 'Mengirim...' : 'Kirim'}
-            </button>
-          </form>
-
-          {comments.length === 0 ? (
-            <div className="rounded-xl bg-[#111114] p-6 text-center font-sans text-xs text-[#6E6E78]">
-              Belum ada komentar. Jadilah yang pertama berkomentar!
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              {comments.map((c) => {
-                const author = c.profiles || {};
-                const canDelete = isStaff || (user && c.user_id === user.id);
-                return (
-                  <div
-                    key={c.id}
-                    className="rounded-xl bg-[#111114] p-4 flex items-start justify-between gap-3"
-                  >
-                    <div className="flex items-start gap-3 min-w-0">
-                      <AvatarBox
-                        username={author.username}
-                        avatarUrl={author.avatar_url}
-                        sizeClass="w-8 h-8 text-xs"
-                      />
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-xs font-semibold text-white">
-                            @{author.username || 'reader'}
-                          </span>
-                          <RoleBadge role={author.role} compact />
-                          <span className="font-mono text-[10px] text-[#6E6E78]">
-                            {new Date(c.created_at).toLocaleDateString('id-ID', {
-                              day: '2-digit',
-                              month: 'short',
-                            })}
-                          </span>
-                        </div>
-                        <p className="font-sans text-xs sm:text-sm text-white/85 whitespace-pre-line break-words">
-                          {c.content}
-                        </p>
-                      </div>
-                    </div>
-
-                    {canDelete && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteComment(c.id)}
-                        className="font-mono text-[10px] text-[#6E6E78] hover:text-red-300 shrink-0"
-                      >
-                        Hapus
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+            ))
           )}
-        </section>
-      </div>
+        </div>
+      </section>
     </div>
   );
 }

@@ -1,722 +1,494 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  Play,
+  Pause,
+  SlidersHorizontal,
+} from 'lucide-react';
+import {
+  fetchAllFeedChapters,
+  fetchChapterPages,
+  getMangaDetail,
+} from '../lib/mangaApi';
 import { useAuth } from '../context/AuthContext';
-import { useLibrary } from '../context/LibraryContext';
-import { cleanSlug, getChapterPages, getMangaDetail } from '../lib/mangaApi';
 
-function PageImage({
-  src,
-  saverSrc,
-  proxyFallbackSrc,
-  dataSaverMode,
-  preloadAll,
-  pageNumber,
-  pagedMode,
-}) {
-  const [stage, setStage] = useState(0);
-  const [retryKey, setRetryKey] = useState(0);
+export function ReadPage({ mangaId, chapterId, initialPage = 1, onBack, onSwitchChapter }) {
+  const { preferences, updatePreferences, saveReadingProgress } = useAuth();
 
-  useEffect(() => {
-    setStage(0);
-    setRetryKey(0);
-  }, [src, dataSaverMode]);
-
-  if (stage >= 2) {
-    return (
-      <div className="w-full py-16 px-4 bg-[#111114] text-center font-sans text-xs text-white/80 space-y-3">
-        <div>Halaman {pageNumber} gagal dimuat.</div>
-        <button
-          type="button"
-          onClick={() => {
-            setStage(0);
-            setRetryKey((k) => k + 1);
-          }}
-          className="px-3.5 py-1.5 rounded-lg bg-white text-[#09090B] font-semibold"
-        >
-          Muat Ulang Halaman {pageNumber}
-        </button>
-      </div>
-    );
-  }
-
-  const primarySrc = dataSaverMode ? saverSrc || src : src;
-  const activeSrc = stage === 0 ? primarySrc : proxyFallbackSrc || primarySrc;
-
-  return (
-    <img
-      id={`page-${pageNumber}`}
-      data-page={pageNumber}
-      key={`${stage}-${retryKey}-${dataSaverMode ? 'ds' : 'hd'}`}
-      src={activeSrc}
-      alt={`Halaman ${pageNumber}`}
-      loading={pagedMode || preloadAll || pageNumber <= 4 ? 'eager' : 'lazy'}
-      referrerPolicy="no-referrer"
-      onError={() => setStage((s) => s + 1)}
-      className={
-        pagedMode
-          ? 'max-h-[88vh] w-auto max-w-full mx-auto object-contain select-none'
-          : 'w-full h-auto block select-none'
-      }
-    />
-  );
-}
-
-export default function ReadPage({ chapterEndpoint, mangaSlugParam, onNavigate, lang }) {
-  const { user, isStaff, setAuthModalOpen } = useAuth();
-  const {
-    historyMap,
-    preferences,
-    updatePreferences,
-    updateReadingProgress,
-    markChapterCompleted,
-  } = useLibrary();
-
-  const cleanEp = cleanSlug(chapterEndpoint);
-
-  const [chapterData, setChapterData] = useState(null);
-  const [mangaMeta, setMangaMeta] = useState({
-    mangaTitle: '',
-    mangaThumb: '',
-    chapters: [],
-  });
+  const [manga, setManga] = useState(null);
+  const [chapters, setChapters] = useState([]);
+  const [pages, setPages] = useState([]);
+  const [currentPage, setCurrentPage] = useState(initialPage || 1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  // HUD & Settings state
   const [hudVisible, setHudVisible] = useState(true);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [autoScrollSpeed, setAutoScrollSpeed] = useState(0); // 0 = off, 1, 2, 3
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [autoScroll, setAutoScroll] = useState(false);
 
-  const completedTriggeredRef = useRef(false);
-  const initialResumedRef = useRef(false);
-  const lastSavedPageRef = useRef(1);
-  const lastScrollYRef = useRef(0);
+  const pageRefs = useRef({});
+  const countedChapterRef = useRef(null);
 
-  const resolvedMangaSlug = useMemo(() => {
-    if (mangaSlugParam) return cleanSlug(mangaSlugParam);
-    if (chapterData?.manga_id) return cleanSlug(chapterData.manga_id);
-    return '';
-  }, [mangaSlugParam, chapterData?.manga_id]);
+  const mode = preferences.reading_mode || 'long-strip';
+  const dataSaver = Boolean(preferences.data_saver);
+  const scrollSpeed = preferences.auto_scroll_speed || 2;
 
-  const effectiveLang = chapterData?.translated_lang || lang;
-  const readerMode = preferences.reader_mode || 'strip'; // 'strip' | 'rtl' | 'ltr'
-
+  // Load manga metadata & full chapter list for prev/next navigation
   useEffect(() => {
-    completedTriggeredRef.current = false;
-    initialResumedRef.current = false;
-    lastSavedPageRef.current = 1;
-    lastScrollYRef.current = 0;
-    setCurrentPage(1);
-    setAutoScrollSpeed(0);
-    setHudVisible(true);
-    window.scrollTo({ top: 0 });
-  }, [cleanEp]);
+    let cancelled = false;
+    getMangaDetail(mangaId).then((m) => {
+      if (!cancelled) setManga(m);
+    });
+    fetchAllFeedChapters(mangaId, ['id', 'en']).then(async (list) => {
+      if (cancelled) return;
+      if (list.length === 0) {
+        const fallback = await fetchAllFeedChapters(mangaId, []);
+        if (!cancelled) setChapters(fallback);
+      } else {
+        setChapters(list);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [mangaId]);
 
+  // Load current chapter pages
   useEffect(() => {
-    let active = true;
+    let cancelled = false;
     setLoading(true);
     setError('');
+    setAutoScroll(false);
 
-    getChapterPages(cleanEp)
-      .then((data) => {
-        if (!active) return;
-        setChapterData(data);
+    fetchChapterPages(chapterId, dataSaver)
+      .then((pageList) => {
+        if (cancelled) return;
+        setPages(pageList);
+        const targetPage = Math.min(Math.max(1, initialPage || 1), pageList.length);
+        setCurrentPage(targetPage);
+
+        // Turbo preload next 5 images immediately
+        pageList.slice(0, 6).forEach((p) => {
+          const img = new Image();
+          img.src = p.url;
+        });
+
+        // Scroll to resumed page in long-strip mode
+        if (mode === 'long-strip' && targetPage > 1) {
+          setTimeout(() => {
+            pageRefs.current[targetPage]?.scrollIntoView({ behavior: 'auto' });
+          }, 120);
+        }
       })
       .catch((err) => {
-        if (!active) return;
-        setError(err.message || 'Gagal memuat halaman chapter.');
+        if (!cancelled) setError(err.message || 'Gagal memuat halaman chapter.');
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!cancelled) setLoading(false);
       });
 
     return () => {
-      active = false;
+      cancelled = true;
     };
-  }, [cleanEp]);
+  }, [chapterId, dataSaver]);
 
-  useEffect(() => {
-    if (!resolvedMangaSlug) return;
-    let active = true;
-
-    try {
-      const cached = sessionStorage.getItem(
-        `chapters_${resolvedMangaSlug}_${effectiveLang}`
-      );
-      if (cached) {
-        setMangaMeta(JSON.parse(cached));
-        return;
-      }
-    } catch {}
-
-    getMangaDetail(resolvedMangaSlug, effectiveLang)
-      .then((detail) => {
-        if (!active || !detail) return;
-        const meta = {
-          mangaTitle: detail.title,
-          mangaThumb: detail.thumb,
-          chapters: Array.isArray(detail.chapter) ? detail.chapter : [],
-        };
-        setMangaMeta(meta);
-        try {
-          sessionStorage.setItem(
-            `chapters_${resolvedMangaSlug}_${effectiveLang}`,
-            JSON.stringify(meta)
-          );
-        } catch {}
-      })
-      .catch(() => {});
-
-    return () => {
-      active = false;
-    };
-  }, [resolvedMangaSlug, effectiveLang]);
-
-  const pages = useMemo(
-    () => (Array.isArray(chapterData?.chapter_image) ? chapterData.chapter_image : []),
-    [chapterData]
+  const currentChapterIndex = useMemo(
+    () => chapters.findIndex((c) => c.id === chapterId),
+    [chapters, chapterId]
   );
 
-  // Page-Level Resume saat membuka ulang chapter yang sempat terjeda
+  const currentChapter = chapters[currentChapterIndex] || null;
+  const prevChapter = currentChapterIndex > 0 ? chapters[currentChapterIndex - 1] : null;
+  const nextChapter =
+    currentChapterIndex >= 0 && currentChapterIndex < chapters.length - 1
+      ? chapters[currentChapterIndex + 1]
+      : null;
+
+  // Turbo Preload upcoming images + next chapter
   useEffect(() => {
-    if (!chapterData || pages.length === 0 || initialResumedRef.current) return;
-    initialResumedRef.current = true;
-
-    const saved = historyMap[resolvedMangaSlug];
-    if (
-      saved &&
-      cleanSlug(saved.last_chapter_endpoint) === cleanEp &&
-      saved.last_page_number > 1 &&
-      saved.last_page_number < pages.length
-    ) {
-      const targetPage = saved.last_page_number;
-      setCurrentPage(targetPage);
-      if (readerMode === 'strip') {
-        setTimeout(() => {
-          const el = document.getElementById(`page-${targetPage}`);
-          if (el) el.scrollIntoView({ behavior: 'auto', block: 'start' });
-        }, 120);
-      }
-    }
-  }, [chapterData, pages.length, historyMap, resolvedMangaSlug, cleanEp, readerMode]);
-
-  // Auto-Scroll Engine (khusus mode Long-Strip)
-  useEffect(() => {
-    if (autoScrollSpeed <= 0 || readerMode !== 'strip') return;
-    const pixelsPerTick = autoScrollSpeed === 1 ? 2 : autoScrollSpeed === 2 ? 4 : 7;
-    const timer = setInterval(() => {
-      window.scrollBy(0, pixelsPerTick);
-      const doc = document.documentElement;
-      if (window.scrollY + window.innerHeight >= doc.scrollHeight - 4) {
-        setAutoScrollSpeed(0);
-      }
-    }, 16);
-    return () => clearInterval(timer);
-  }, [autoScrollSpeed, readerMode]);
-
-  const { prevChapter, nextChapter } = useMemo(() => {
-    const list = mangaMeta.chapters || [];
-    const currentIndex = list.findIndex(
-      (ch) => cleanSlug(ch.chapter_endpoint) === cleanEp
-    );
-    if (currentIndex === -1) return { prevChapter: null, nextChapter: null };
-
-    const current = list[currentIndex];
-    const currentNum = String(current.chapter_num ?? '');
-    const currentGroup = current.group_name || '';
-
-    const newerCandidates = list
-      .slice(0, currentIndex)
-      .filter((ch) => String(ch.chapter_num ?? '') !== currentNum);
-    let next = null;
-    if (newerCandidates.length > 0) {
-      const nearestNextNum = String(
-        newerCandidates[newerCandidates.length - 1].chapter_num ?? ''
-      );
-      const sameNumGroup = newerCandidates.filter(
-        (ch) => String(ch.chapter_num ?? '') === nearestNextNum
-      );
-      next =
-        sameNumGroup.find((ch) => ch.group_name === currentGroup) ||
-        sameNumGroup[0];
-    }
-
-    const olderCandidates = list
-      .slice(currentIndex + 1)
-      .filter((ch) => String(ch.chapter_num ?? '') !== currentNum);
-    let prev = null;
-    if (olderCandidates.length > 0) {
-      const nearestPrevNum = String(olderCandidates[0].chapter_num ?? '');
-      const sameNumGroup = olderCandidates.filter(
-        (ch) => String(ch.chapter_num ?? '') === nearestPrevNum
-      );
-      prev =
-        sameNumGroup.find((ch) => ch.group_name === currentGroup) ||
-        sameNumGroup[0];
-    }
-
-    return { prevChapter: prev, nextChapter: next };
-  }, [mangaMeta.chapters, cleanEp]);
-
-  const goToChapterEndpoint = useCallback(
-    (targetEndpoint) => {
-      if (!targetEndpoint) return;
-      const targetEp = cleanSlug(targetEndpoint);
-      const query = resolvedMangaSlug
-        ? `?manga=${encodeURIComponent(resolvedMangaSlug)}`
-        : '';
-      onNavigate(`/read/${encodeURIComponent(targetEp)}${query}`);
-    },
-    [resolvedMangaSlug, onNavigate]
-  );
-
-  const triggerChapterDone = useCallback(() => {
-    if (completedTriggeredRef.current || !resolvedMangaSlug || !chapterData) return;
-    completedTriggeredRef.current = true;
-    markChapterCompleted({
-      mangaSlug: resolvedMangaSlug,
-      mangaTitle: mangaMeta.mangaTitle,
-      mangaThumb: mangaMeta.mangaThumb,
-      chapterEndpoint: cleanEp,
-      chapterTitle: chapterData.chapter_name || cleanEp,
+    if (!pages.length) return;
+    const upcoming = pages.slice(currentPage, currentPage + 4);
+    upcoming.forEach((p) => {
+      const img = new Image();
+      img.src = p.url;
     });
-  }, [
-    resolvedMangaSlug,
-    chapterData,
-    mangaMeta.mangaTitle,
-    mangaMeta.mangaThumb,
-    cleanEp,
-    markChapterCompleted,
-  ]);
 
-  // Step page in Paged Mode (RTL / LTR)
-  const stepPaged = useCallback(
-    (delta) => {
-      if (pages.length === 0) return;
-      const nextIdx = currentPage + delta;
-      if (nextIdx < 1) {
-        if (prevChapter) goToChapterEndpoint(prevChapter.chapter_endpoint);
-        return;
-      }
-      if (nextIdx > pages.length) {
-        triggerChapterDone();
-        if (nextChapter) goToChapterEndpoint(nextChapter.chapter_endpoint);
-        return;
-      }
-      setCurrentPage(nextIdx);
-      const pct = Math.round((nextIdx / pages.length) * 100);
-      if (resolvedMangaSlug && chapterData) {
-        updateReadingProgress({
-          mangaSlug: resolvedMangaSlug,
-          mangaTitle: mangaMeta.mangaTitle,
-          mangaThumb: mangaMeta.mangaThumb,
-          chapterEndpoint: cleanEp,
-          chapterTitle: chapterData.chapter_name || cleanEp,
-          pageNumber: nextIdx,
-          scrollPercent: pct,
+    // Prefetch next chapter pages when user passes 80% of current chapter
+    if (nextChapter && currentPage >= Math.ceil(pages.length * 0.8)) {
+      fetchChapterPages(nextChapter.id, dataSaver).catch(() => {});
+    }
+  }, [currentPage, pages, nextChapter, dataSaver]);
+
+  // Track current page in Long-Strip mode via IntersectionObserver
+  useEffect(() => {
+    if (mode !== 'long-strip' || !pages.length) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            const pageNum = Number(entry.target.getAttribute('data-page'));
+            if (pageNum) setCurrentPage(pageNum);
+          }
         });
-      }
-      if (pct >= 85) {
-        triggerChapterDone();
-      }
-    },
-    [
-      pages.length,
-      currentPage,
-      prevChapter,
-      nextChapter,
-      goToChapterEndpoint,
-      triggerChapterDone,
-      resolvedMangaSlug,
-      chapterData,
-      mangaMeta.mangaTitle,
-      mangaMeta.mangaThumb,
-      cleanEp,
-      updateReadingProgress,
-    ]
-  );
+      },
+      { threshold: 0.45 }
+    );
 
+    Object.values(pageRefs.current).forEach((el) => {
+      if (el) observer.observe(el);
+    });
+
+    return () => observer.disconnect();
+  }, [mode, pages]);
+
+  // Auto-scroll loop for Long-Strip
   useEffect(() => {
-    const onKeyDown = (e) => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
-      if (readerMode === 'strip') {
-        if (e.key === 'ArrowLeft' && prevChapter) {
-          goToChapterEndpoint(prevChapter.chapter_endpoint);
-        }
-        if (e.key === 'ArrowRight' && nextChapter) {
-          goToChapterEndpoint(nextChapter.chapter_endpoint);
-        }
-      } else {
-        const isRtl = readerMode === 'rtl';
-        if (e.key === 'ArrowLeft') stepPaged(isRtl ? 1 : -1);
-        if (e.key === 'ArrowRight') stepPaged(isRtl ? -1 : 1);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [readerMode, prevChapter, nextChapter, goToChapterEndpoint, stepPaged]);
+    if (!autoScroll || mode !== 'long-strip') return;
+    const interval = setInterval(() => {
+      window.scrollBy({ top: scrollSpeed * 2.5, behavior: 'auto' });
+    }, 16);
+    return () => clearInterval(interval);
+  }, [autoScroll, mode, scrollSpeed]);
 
-  // Scroll tracking untuk Long-Strip mode
+  // Debounced Page-Level Resume sync to Supabase
   useEffect(() => {
-    if (!chapterData || readerMode !== 'strip') return;
+    if (!manga || !currentChapter || !pages.length) return;
 
-    const chapterTitle = chapterData.chapter_name || cleanEp;
+    const timer = setTimeout(() => {
+      const reachedEnd = currentPage >= pages.length;
+      const shouldIncrement = reachedEnd && countedChapterRef.current !== chapterId;
+      if (shouldIncrement) countedChapterRef.current = chapterId;
 
-    if (resolvedMangaSlug) {
-      updateReadingProgress({
-        mangaSlug: resolvedMangaSlug,
-        mangaTitle: mangaMeta.mangaTitle,
-        mangaThumb: mangaMeta.mangaThumb,
-        chapterEndpoint: cleanEp,
-        chapterTitle,
-        pageNumber: currentPage,
-        scrollPercent: 5,
+      saveReadingProgress({
+        mangaId,
+        mangaTitle: manga.title,
+        coverUrl: manga.coverUrl,
+        chapterId,
+        chapterNumber: currentChapter.chapter,
+        lastPageNumber: currentPage,
+        totalPages: pages.length,
+        incrementStats: shouldIncrement,
       });
-    }
+    }, 650);
 
-    const handleScroll = () => {
-      const doc = document.documentElement;
-      const scrollTop = window.scrollY || doc.scrollTop;
-      const maxScroll = doc.scrollHeight - window.innerHeight;
-      const pct = maxScroll <= 0 ? 100 : Math.round((scrollTop / maxScroll) * 100);
+    return () => clearTimeout(timer);
+  }, [currentPage, manga, currentChapter, pages.length, chapterId, mangaId]);
 
-      // Deteksi nomor halaman aktif berdasarkan posisi viewport
-      const imgEls = document.querySelectorAll('img[data-page]');
-      let detectedPage = 1;
-      for (const el of imgEls) {
-        const rect = el.getBoundingClientRect();
-        if (rect.top <= window.innerHeight * 0.45) {
-          detectedPage = Number(el.getAttribute('data-page')) || detectedPage;
-        } else {
-          break;
-        }
-      }
-      setCurrentPage(detectedPage);
-
-      const delta = scrollTop - lastScrollYRef.current;
-      if (scrollTop < 80 || pct >= 95) {
-        setHudVisible(true);
-      } else if (delta > 30) {
-        setHudVisible(false);
-      } else if (delta < -30) {
-        setHudVisible(true);
-      }
-      lastScrollYRef.current = scrollTop;
-
-      if (
-        resolvedMangaSlug &&
-        Math.abs(detectedPage - lastSavedPageRef.current) >= 2
-      ) {
-        lastSavedPageRef.current = detectedPage;
-        updateReadingProgress({
-          mangaSlug: resolvedMangaSlug,
-          mangaTitle: mangaMeta.mangaTitle,
-          mangaThumb: mangaMeta.mangaThumb,
-          chapterEndpoint: cleanEp,
-          chapterTitle,
-          pageNumber: detectedPage,
-          scrollPercent: pct,
-        });
-      }
-
-      if (pct >= 85) {
-        triggerChapterDone();
+  // Keyboard shortcuts for Paged modes
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (mode === 'long-strip') return;
+      if (e.key === 'ArrowRight') {
+        mode === 'rtl' ? goPrevPage() : goNextPage();
+      } else if (e.key === 'ArrowLeft') {
+        mode === 'rtl' ? goNextPage() : goPrevPage();
       }
     };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  });
 
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, [
-    chapterData,
-    readerMode,
-    cleanEp,
-    resolvedMangaSlug,
-    mangaMeta.mangaTitle,
-    mangaMeta.mangaThumb,
-    currentPage,
-    updateReadingProgress,
-    triggerChapterDone,
-  ]);
-
-  const isDark = preferences.reader_theme !== 'paper';
-  const widthClass =
-    preferences.reader_width === 'fit'
-      ? 'max-w-full'
-      : preferences.reader_width === '1000px'
-      ? 'max-w-[960px]'
-      : 'max-w-[760px]';
-
-  const activePagedItem = pages[Math.max(0, Math.min(pages.length - 1, currentPage - 1))];
-
-  const handleSurfaceClick = (e) => {
-    if (readerMode === 'strip') {
-      setHudVisible((v) => !v);
-      return;
-    }
-    const xRatio = e.clientX / window.innerWidth;
-    if (xRatio < 0.32) {
-      stepPaged(readerMode === 'rtl' ? 1 : -1);
-    } else if (xRatio > 0.68) {
-      stepPaged(readerMode === 'rtl' ? -1 : 1);
-    } else {
-      setHudVisible((v) => !v);
+  const goNextPage = () => {
+    if (currentPage < pages.length) {
+      setCurrentPage((p) => p + 1);
+      window.scrollTo({ top: 0 });
+    } else if (nextChapter) {
+      onSwitchChapter(nextChapter.id, 1);
     }
   };
 
-  const cycleReaderMode = () => {
-    const order = ['strip', 'rtl', 'ltr'];
-    const next = order[(order.indexOf(readerMode) + 1) % order.length];
-    setAutoScrollSpeed(0);
-    updatePreferences({ reader_mode: next });
+  const goPrevPage = () => {
+    if (currentPage > 1) {
+      setCurrentPage((p) => p - 1);
+      window.scrollTo({ top: 0 });
+    } else if (prevChapter) {
+      onSwitchChapter(prevChapter.id, 1);
+    }
+  };
+
+  const handlePagedTap = (e) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = (e.clientX - rect.left) / rect.width;
+
+    if (ratio < 0.3) {
+      mode === 'rtl' ? goNextPage() : goPrevPage();
+    } else if (ratio > 0.7) {
+      mode === 'rtl' ? goPrevPage() : goNextPage();
+    } else {
+      setHudVisible((v) => !v);
+      setSettingsOpen(false);
+    }
   };
 
   return (
-    <div
-      className={`min-h-screen w-full transition-colors ${
-        isDark ? 'bg-[#09090B] text-[#F4F4F6]' : 'bg-[#F4F4F2] text-[#111111]'
-      }`}
-    >
-      {/* Main Canvas */}
-      <main
-        onClick={handleSurfaceClick}
-        className={`mx-auto ${
-          readerMode === 'strip' ? widthClass : 'max-w-5xl justify-center'
-        } min-h-[85vh] flex flex-col items-center cursor-pointer`}
-      >
-        {loading ? (
-          <div className="py-32 font-sans text-xs tracking-wide opacity-70">
-            Memuat halaman chapter...
-          </div>
-        ) : error ? (
-          <div className="my-16 mx-4 p-5 rounded-xl bg-red-500/10 text-red-200 font-sans text-xs sm:text-sm">
-            {error}
-          </div>
-        ) : pages.length === 0 ? (
-          <div className="py-32 font-sans text-xs opacity-70">
-            Tidak ada gambar ditemukan untuk chapter ini.
-          </div>
-        ) : readerMode === 'strip' ? (
-          <div className="w-full flex flex-col">
-            {pages.map((p, idx) => (
-              <PageImage
-                key={`${p.chapter_image_link}-${idx}`}
-                src={p.chapter_image_link}
-                saverSrc={p.saver_direct_link}
-                proxyFallbackSrc={p.proxy_fallback_link}
-                dataSaverMode={Boolean(preferences.data_saver)}
-                preloadAll={Boolean(isStaff && preferences.preload_all)}
-                pageNumber={p.image_number || idx + 1}
-                pagedMode={false}
-              />
-            ))}
-          </div>
-        ) : (
-          activePagedItem && (
-            <div className="w-full min-h-[85vh] flex items-center justify-center py-4 px-2">
-              <PageImage
-                key={`paged-${currentPage}`}
-                src={activePagedItem.chapter_image_link}
-                saverSrc={activePagedItem.saver_direct_link}
-                proxyFallbackSrc={activePagedItem.proxy_fallback_link}
-                dataSaverMode={Boolean(preferences.data_saver)}
-                preloadAll={true}
-                pageNumber={currentPage}
-                pagedMode={true}
-              />
-            </div>
-          )
-        )}
-      </main>
-
-      {/* Chapter End Navigation (Long-Strip) */}
-      {readerMode === 'strip' && !loading && pages.length > 0 && (
-        <footer className="py-12 px-4">
-          <div className="max-w-lg mx-auto space-y-4">
-            {!user && (
-              <div className="p-4 rounded-2xl bg-[#111114] text-[#F4F4F6] flex flex-wrap items-center justify-between gap-2 font-sans text-xs">
-                <span>Login agar skor bacaanmu tercatat di Leaderboard.</span>
-                <button
-                  type="button"
-                  onClick={() => setAuthModalOpen(true)}
-                  className="px-3 py-1.5 rounded-lg bg-white text-[#09090B] font-semibold"
-                >
-                  Sign In
-                </button>
-              </div>
-            )}
-
-            <div className="grid grid-cols-3 gap-2.5 font-sans text-xs font-medium">
-              <button
-                type="button"
-                disabled={!prevChapter}
-                onClick={() => goToChapterEndpoint(prevChapter.chapter_endpoint)}
-                className="py-3 px-3 rounded-xl bg-[#111114] text-white hover:bg-[#18181D] disabled:opacity-30 disabled:pointer-events-none transition-colors truncate"
-              >
-                ← Prev
-              </button>
-
-              <a
-                href={
-                  resolvedMangaSlug
-                    ? `/manga/${encodeURIComponent(resolvedMangaSlug)}`
-                    : '/'
-                }
-                onClick={(e) => {
-                  e.preventDefault();
-                  onNavigate(
-                    resolvedMangaSlug
-                      ? `/manga/${encodeURIComponent(resolvedMangaSlug)}`
-                      : '/'
-                  );
-                }}
-                className="py-3 px-3 rounded-xl bg-[#111114] text-white text-center hover:bg-[#18181D] transition-colors truncate"
-              >
-                Chapters
-              </a>
-
-              <button
-                type="button"
-                disabled={!nextChapter}
-                onClick={() => goToChapterEndpoint(nextChapter.chapter_endpoint)}
-                className="py-3 px-3 rounded-xl bg-white text-[#09090B] font-semibold hover:bg-white/90 disabled:opacity-30 disabled:pointer-events-none transition-colors truncate"
-              >
-                Next →
-              </button>
-            </div>
-          </div>
-        </footer>
-      )}
-
-      {/* Floating Bottom Island HUD */}
-      <div
-        className={`fixed bottom-4 inset-x-0 z-40 px-3 flex justify-center pointer-events-none transition-all duration-200 ${
-          hudVisible ? 'translate-y-0 opacity-100' : 'translate-y-20 opacity-0'
+    <div className="min-h-dvh bg-[#050507] text-zinc-100 select-none">
+      {/* Top Floating Editorial Bar */}
+      <header
+        className={`fixed inset-x-0 top-0 z-40 border-b border-zinc-800/80 bg-[#09090B]/95 backdrop-blur-sm transition-transform duration-200 ${
+          hudVisible ? 'translate-y-0' : '-translate-y-full'
         }`}
       >
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className="pointer-events-auto max-w-full flex items-center gap-1.5 sm:gap-2 px-3 py-2 rounded-2xl bg-[#111114]/95 text-[#F4F4F6] border border-white/10 shadow-2xl backdrop-blur-md overflow-x-auto no-scrollbar"
-        >
-          <a
-            href={
-              resolvedMangaSlug
-                ? `/manga/${encodeURIComponent(resolvedMangaSlug)}`
-                : '/'
-            }
-            onClick={(e) => {
-              e.preventDefault();
-              onNavigate(
-                resolvedMangaSlug
-                  ? `/manga/${encodeURIComponent(resolvedMangaSlug)}`
-                  : '/'
-              );
-            }}
-            className="px-2.5 py-1.5 rounded-lg bg-white/[0.07] hover:bg-white hover:text-[#09090B] font-sans text-xs font-medium shrink-0 transition-colors"
+        <div className="mx-auto flex h-13 max-w-4xl items-center justify-between gap-2 px-3 sm:px-4">
+          <button
+            type="button"
+            onClick={onBack}
+            className="flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs text-zinc-300 hover:bg-zinc-900"
           >
-            ←
-          </a>
+            <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
+            <span className="hidden sm:inline">Detail</span>
+          </button>
 
-          {mangaMeta.chapters.length > 0 ? (
-            <select
-              aria-label="Pilih Chapter"
-              value={cleanEp}
-              onChange={(e) => goToChapterEndpoint(e.target.value)}
-              className="max-w-[130px] sm:max-w-[190px] truncate px-2 py-1.5 rounded-lg bg-white/[0.07] font-sans text-xs font-medium text-white focus:outline-none"
+          {/* Title & Quick Chapter Dropdown */}
+          <div className="min-w-0 flex-1 text-center">
+            <p className="truncate text-xs font-medium text-zinc-200">
+              {manga?.title || 'Loading...'}
+            </p>
+            {chapters.length > 0 && (
+              <select
+                value={chapterId}
+                onChange={(e) => onSwitchChapter(e.target.value, 1)}
+                className="mt-0.5 max-w-[200px] truncate bg-transparent font-mono text-[10px] text-zinc-400 focus:outline-none"
+              >
+                {chapters.map((ch) => (
+                  <option key={ch.id} value={ch.id} className="bg-zinc-950 text-zinc-100">
+                    Ch. {ch.chapter} ({ch.lang.toUpperCase()})
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            {mode === 'long-strip' && (
+              <button
+                type="button"
+                onClick={() => setAutoScroll((p) => !p)}
+                title="Auto Scroll"
+                className={`flex h-8 w-8 items-center justify-center rounded-md border text-xs transition-colors ${
+                  autoScroll
+                    ? 'border-zinc-600 bg-zinc-800 text-zinc-100'
+                    : 'border-zinc-800 bg-zinc-950 text-zinc-400'
+                }`}
+              >
+                {autoScroll ? (
+                  <Pause className="h-3.5 w-3.5" strokeWidth={1.75} />
+                ) : (
+                  <Play className="h-3.5 w-3.5" strokeWidth={1.75} />
+                )}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setSettingsOpen((p) => !p)}
+              aria-label="Reader settings"
+              className={`flex h-8 w-8 items-center justify-center rounded-md border transition-colors ${
+                settingsOpen
+                  ? 'border-zinc-600 bg-zinc-800 text-zinc-100'
+                  : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200'
+              }`}
             >
-              {mangaMeta.chapters.map((ch) => (
-                <option
-                  key={ch.chapter_endpoint}
-                  value={cleanSlug(ch.chapter_endpoint)}
-                  className="text-[#111111]"
+              <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
+            </button>
+          </div>
+        </div>
+
+        {/* Reader Settings Drawer */}
+        {settingsOpen && (
+          <div className="border-t border-zinc-800 bg-[#111113] px-4 py-3.5">
+            <div className="mx-auto max-w-lg space-y-3 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-zinc-400">Mode Baca</span>
+                <div className="flex rounded-md border border-zinc-800 bg-zinc-950 p-0.5">
+                  {[
+                    { id: 'long-strip', label: 'Long-Strip' },
+                    { id: 'rtl', label: 'Paged RTL' },
+                    { id: 'ltr', label: 'Paged LTR' },
+                  ].map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => updatePreferences({ reading_mode: m.id })}
+                      className={`rounded px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                        mode === m.id
+                          ? 'bg-zinc-800 text-zinc-100'
+                          : 'text-zinc-500 hover:text-zinc-300'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <span className="text-zinc-400">Hemat Kuota (Data Saver)</span>
+                <button
+                  type="button"
+                  onClick={() => updatePreferences({ data_saver: !dataSaver })}
+                  className={`rounded-md border px-3 py-1 font-mono text-[10px] uppercase ${
+                    dataSaver
+                      ? 'border-zinc-600 bg-zinc-800 text-zinc-100'
+                      : 'border-zinc-800 bg-zinc-950 text-zinc-500'
+                  }`}
                 >
-                  {ch.chapter_title}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <span className="font-sans text-xs font-medium truncate max-w-[120px]">
-              {chapterData?.chapter_name || cleanEp}
-            </span>
-          )}
+                  {dataSaver ? 'ON' : 'OFF'}
+                </button>
+              </div>
 
-          {pages.length > 0 && (
-            <span className="font-mono text-[11px] text-[#8E8E98] px-1.5 shrink-0">
-              {currentPage}/{pages.length}
-            </span>
-          )}
+              {mode === 'long-strip' && (
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-zinc-400">Kecepatan Auto-Scroll</span>
+                  <input
+                    type="range"
+                    min={1}
+                    max={5}
+                    value={scrollSpeed}
+                    onChange={(e) =>
+                      updatePreferences({ auto_scroll_speed: Number(e.target.value) })
+                    }
+                    className="w-32 accent-zinc-100"
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </header>
 
-          {/* Mode Baca: Strip / RTL / LTR */}
+      {/* Canvas Area */}
+      {loading ? (
+        <div className="flex min-h-dvh items-center justify-center">
+          <Loader2 className="h-5 w-5 animate-spin text-zinc-500" />
+        </div>
+      ) : error ? (
+        <div className="flex min-h-dvh flex-col items-center justify-center gap-3 px-4 text-center">
+          <p className="text-xs text-zinc-400">{error}</p>
           <button
             type="button"
-            onClick={cycleReaderMode}
-            title="Ubah Mode Baca (Vertical Strip / Manga RTL / Paged LTR)"
-            className="px-2.5 py-1.5 rounded-lg bg-white/[0.07] hover:bg-white/15 font-mono text-[11px] font-semibold uppercase shrink-0"
+            onClick={onBack}
+            className="rounded-md border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200"
           >
-            {readerMode === 'strip'
-              ? 'Strip'
-              : readerMode === 'rtl'
-              ? 'RTL'
-              : 'LTR'}
-          </button>
-
-          {/* Auto-Scroll (khusus Strip) */}
-          {readerMode === 'strip' && (
-            <button
-              type="button"
-              onClick={() => setAutoScrollSpeed((s) => (s + 1) % 4)}
-              title="Auto-Scroll"
-              className={`px-2.5 py-1.5 rounded-lg font-mono text-[11px] shrink-0 transition-colors ${
-                autoScrollSpeed > 0
-                  ? 'bg-white text-[#09090B] font-bold'
-                  : 'bg-white/[0.07] text-[#8E8E98] hover:text-white'
-              }`}
-            >
-              {autoScrollSpeed > 0 ? `Scroll ${autoScrollSpeed}x` : 'Auto'}
-            </button>
-          )}
-
-          {/* Staff Turbo Preload */}
-          {isStaff && (
-            <button
-              type="button"
-              onClick={() =>
-                updatePreferences({ preload_all: !preferences.preload_all })
-              }
-              title="Staff Turbo Preload"
-              className={`px-2 py-1.5 rounded-lg font-mono text-[11px] shrink-0 ${
-                preferences.preload_all
-                  ? 'bg-white text-[#09090B] font-bold'
-                  : 'bg-white/[0.07] text-[#8E8E98] hover:text-white'
-              }`}
-            >
-              ⚡
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() =>
-              updatePreferences({ data_saver: !preferences.data_saver })
-            }
-            className={`px-2 py-1.5 rounded-lg font-mono text-[11px] shrink-0 ${
-              preferences.data_saver
-                ? 'bg-white text-[#09090B] font-semibold'
-                : 'bg-white/[0.07] text-[#8E8E98] hover:text-white'
-            }`}
-          >
-            {preferences.data_saver ? 'Lite' : 'HD'}
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              updatePreferences({
-                reader_theme: isDark ? 'paper' : 'dark',
-              })
-            }
-            className="px-2 py-1.5 rounded-lg bg-white/[0.07] hover:bg-white/15 font-mono text-[11px] shrink-0"
-          >
-            {isDark ? '☀' : '☾'}
+            Kembali ke Detail
           </button>
         </div>
-      </div>
+      ) : mode === 'long-strip' ? (
+        <div
+          onClick={() => {
+            setHudVisible((v) => !v);
+            setSettingsOpen(false);
+          }}
+          className="mx-auto flex max-w-3xl flex-col items-center pt-13 pb-24"
+        >
+          {pages.map((page) => (
+            <img
+              key={page.index}
+              ref={(el) => {
+                pageRefs.current[page.index] = el;
+              }}
+              data-page={page.index}
+              src={page.url}
+              alt={`Halaman ${page.index}`}
+              loading="lazy"
+              className="w-full max-w-full object-contain"
+            />
+          ))}
+
+          {/* End of Chapter Action Bar */}
+          <div className="mt-8 flex w-full max-w-md items-center justify-between gap-3 px-4">
+            <button
+              type="button"
+              disabled={!prevChapter}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (prevChapter) onSwitchChapter(prevChapter.id, 1);
+              }}
+              className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 text-xs font-medium text-zinc-200 disabled:opacity-30"
+            >
+              <ChevronLeft className="h-4 w-4" strokeWidth={1.75} />
+              <span>Prev Ch.</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={!nextChapter}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (nextChapter) onSwitchChapter(nextChapter.id, 1);
+              }}
+              className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-md bg-zinc-100 text-xs font-medium text-zinc-950 disabled:opacity-30"
+            >
+              <span>Next Ch.</span>
+              <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
+            </button>
+          </div>
+        </div>
+      ) : (
+        /* Paged RTL / LTR Mode */
+        <div
+          onClick={handlePagedTap}
+          className="flex min-h-dvh w-full items-center justify-center px-1 pt-13 pb-16"
+        >
+          {pages[currentPage - 1] && (
+            <img
+              src={pages[currentPage - 1].url}
+              alt={`Halaman ${currentPage}`}
+              className="max-h-[84dvh] w-auto max-w-full object-contain"
+            />
+          )}
+        </div>
+      )}
+
+      {/* Bottom Scrubber HUD */}
+      <footer
+        className={`fixed inset-x-0 bottom-0 z-40 border-t border-zinc-800/80 bg-[#09090B]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm transition-transform duration-200 ${
+          hudVisible ? 'translate-y-0' : 'translate-y-full'
+        }`}
+      >
+        <div className="mx-auto flex h-12 max-w-3xl items-center gap-3 px-4">
+          <button
+            type="button"
+            disabled={!prevChapter}
+            onClick={() => prevChapter && onSwitchChapter(prevChapter.id, 1)}
+            className="rounded p-1.5 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100 disabled:opacity-30"
+          >
+            <ChevronLeft className="h-4 w-4" strokeWidth={1.75} />
+          </button>
+
+          <input
+            type="range"
+            min={1}
+            max={Math.max(1, pages.length)}
+            value={currentPage}
+            onChange={(e) => {
+              const nextP = Number(e.target.value);
+              setCurrentPage(nextP);
+              if (mode === 'long-strip') {
+                pageRefs.current[nextP]?.scrollIntoView({ behavior: 'auto' });
+              }
+            }}
+            className="flex-1 accent-zinc-100"
+          />
+
+          <span className="shrink-0 font-mono text-[11px] text-zinc-300">
+            {currentPage} / {pages.length || 1}
+          </span>
+
+          <button
+            type="button"
+            disabled={!nextChapter}
+            onClick={() => nextChapter && onSwitchChapter(nextChapter.id, 1)}
+            className="rounded p-1.5 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100 disabled:opacity-30"
+          >
+            <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
+          </button>
+        </div>
+      </footer>
     </div>
   );
 }

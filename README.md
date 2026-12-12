@@ -1,12 +1,27 @@
-# adamDEX v2.0 — reader.adamsnyder.my.id
+# adamDEX v7.0
 
-Minimalist Editorial Manga & Manhwa Reader dengan **Super Admin (`@adam`) Immutable Role System**, **Next-Gen Reader (Strip / RTL / LTR + Auto-Scroll + Page Resume)**, **Komunitas**, dan **PWA**.
+Minimalist Dark Noir Editorial manga & manhwa reader powered by React, Vite, Tailwind CSS, Supabase, and Cloudflare Workers.
 
-## Setup Database & Super Admin di Supabase
+## Key Upgrades in v7.0
+- **Complete Chapter Fetching (`src/lib/mangaApi.js` & `worker/index.js`):**
+  - Paginates across all MangaDex `/feed` offsets (`limit=500`) with automatic HTTP `429` rate-limit retry.
+  - Preserves array parameters (`translatedLanguage[]`, `contentRating[]`) in Cloudflare Worker.
+  - Includes `safe`, `suggestive`, `erotica`, and `pornographic` ratings so mature titles never return empty lists.
+  - Filters out external licensed links (`externalUrl !== null`) and `0`-page entries, sorted numerically (`10`, `10.5`, `11`).
+- **Dark Noir Editorial UI (Anti-AI-Slop):**
+  - Solid `#09090B` / `#111113` surfaces with `1px` `#27272A` borders, crisp `Inter` + `JetBrains Mono` typography, and `lucide-react` icons only.
+  - Mobile-first layout (`min-h-dvh`, safe-area bottom nav, distraction-free tap-to-toggle reader HUD).
+  - Real-time dismissible & expandable editorial `BroadcastBanner`.
 
-1. Buka **SQL Editor** → **New Query** di project Supabase kamu.
-2. Copy-paste seluruh isi file **`supabase_schema.sql`** lalu klik **Run**.
-3. Akun dengan username **`adam`** otomatis diangkat menjadi **`super_admin`** dan terkunci secara permanen di database. Jika kamu baru mendaftarkan `@adam` setelah menjalankan SQL tersebut, jalankan satu baris ini di SQL Editor:
-   ```sql
-   update public.profiles set role = 'super_admin' where username = 'adam';
+## Setup & Deploy
+1. Install dependencies:
+   ```bash
+   npm install
+   ```
+2. Copy `.env.example` to `.env` and fill in `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
+3. Run `supabase_schema.sql` in your Supabase SQL Editor.
+4. Build and deploy to Cloudflare Workers/Pages:
+   ```bash
+   npm run build
+   npx wrangler deploy
    ```

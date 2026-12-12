@@ -2,12 +2,10 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "adam-dex",
   "main": "worker/index.js",
-  "compatibility_date": "2026-01-01",
-  "build": {
-    "command": "npm run build"
-  },
+  "compatibility_date": "2026-10-01",
   "assets": {
     "directory": "./dist",
-    "binding": "ASSETS"
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application"
   }
 }

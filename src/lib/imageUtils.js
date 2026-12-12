@@ -1,41 +1,18 @@
-export function compressAvatarImage(file, size = 256) {
-  return new Promise((resolve, reject) => {
-    if (!file || !file.type.startsWith('image/')) {
-      reject(new Error('File harus berupa gambar (JPG, PNG, atau WebP).'));
-      return;
-    }
+/**
+ * Routes external MangaDex images through our Cloudflare Edge Proxy (/api/img)
+ * to eliminate hotlink blocks, CORS issues, and speed up mobile loading.
+ */
+export function getProxiedImageUrl(originalUrl) {
+  if (!originalUrl) return '';
+  if (originalUrl.startsWith('/api/img') || originalUrl.startsWith('data:')) {
+    return originalUrl;
+  }
+  return `/api/img?url=${encodeURIComponent(originalUrl)}`;
+}
 
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
-    reader.onload = (e) => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('Format gambar tidak didukung.'));
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext('2d');
-
-        const minSide = Math.min(img.width, img.height);
-        const sx = (img.width - minSide) / 2;
-        const sy = (img.height - minSide) / 2;
-
-        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
-
-        canvas.toBlob(
-          (blob) => {
-            if (!blob) {
-              reject(new Error('Gagal mengompres gambar.'));
-              return;
-            }
-            resolve(blob);
-          },
-          'image/webp',
-          0.85
-        );
-      };
-      img.src = e.target.result;
-    };
-    reader.readAsDataURL(file);
-  });
+export function buildCoverUrl(mangaId, fileName, size = '512') {
+  if (!mangaId || !fileName) return '';
+  const suffix = size === 'original' ? '' : `.${size}.jpg`;
+  const raw = `https://uploads.mangadex.org/covers/${mangaId}/${fileName}${suffix}`;
+  return getProxiedImageUrl(raw);
 }

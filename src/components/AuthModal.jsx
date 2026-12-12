@@ -1,154 +1,180 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
+import { Loader2, X } from 'lucide-react';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
-import { isSupabaseConfigured } from '../lib/supabase';
 
-export default function AuthModal() {
-  const { authModalOpen, setAuthModalOpen, signIn, signUp } = useAuth();
+export function AuthModal() {
+  const { authModalOpen, setAuthModalOpen } = useAuth();
   const [mode, setMode] = useState('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [username, setUsername] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   if (!authModalOpen) return null;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setErrorMsg('');
-    setSubmitting(true);
+    if (!isSupabaseConfigured || !supabase) {
+      setError('Supabase environment variables belum dikonfigurasi.');
+      return;
+    }
+
+    setLoading(true);
+    setError('');
+
     try {
       if (mode === 'login') {
-        await signIn(email, password);
+        const { error: signInErr } = await supabase.auth.signInWithPassword({
+          email,
+          password,
+        });
+        if (signInErr) throw signInErr;
+        setAuthModalOpen(false);
       } else {
-        await signUp(email, password, username);
+        const cleanUser = username.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+        if (cleanUser.length < 3) {
+          throw new Error('Username minimal 3 karakter (huruf, angka, underscore).');
+        }
+        const { error: signUpErr } = await supabase.auth.signUp({
+          email,
+          password,
+          options: {
+            data: {
+              username: cleanUser,
+              display_name: username.trim(),
+            },
+          },
+        });
+        if (signUpErr) throw signUpErr;
+        setAuthModalOpen(false);
       }
-      setEmail('');
-      setPassword('');
-      setUsername('');
     } catch (err) {
-      setErrorMsg(err.message || 'Terjadi kesalahan autentikasi.');
+      setError(err.message || 'Autentikasi gagal.');
     } finally {
-      setSubmitting(false);
+      setLoading(false);
     }
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 px-4 backdrop-blur-xs"
       onClick={() => setAuthModalOpen(false)}
     >
       <div
-        className="w-full max-w-md bg-[#111114] border border-white/[0.08] rounded-2xl p-6 sm:p-7 shadow-2xl"
+        className="w-full max-w-sm rounded-lg border border-zinc-800 bg-[#111113] p-5"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between pb-4 mb-5 border-b border-white/[0.06]">
-          <div>
-            <h2 className="font-sans text-lg font-bold text-white">
-              {mode === 'login' ? 'Masuk ke adamDEX' : 'Buat Akun adamDEX'}
-            </h2>
-            <p className="font-sans text-xs text-[#8E8E98] mt-0.5">
-              Sinkronisasi library, komentar & progres baca
-            </p>
-          </div>
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-zinc-100">
+            {mode === 'login' ? 'Sign in to adamDEX' : 'Create Account'}
+          </h2>
           <button
             type="button"
             onClick={() => setAuthModalOpen(false)}
-            className="font-mono text-xs px-2.5 py-1 rounded-lg bg-white/[0.06] text-[#8E8E98] hover:text-white"
+            className="rounded p-1 text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200"
           >
-            ✕
+            <X className="h-4 w-4" strokeWidth={1.75} />
           </button>
         </div>
 
-        {!isSupabaseConfigured ? (
-          <div className="p-3.5 rounded-xl bg-amber-500/10 font-mono text-xs text-amber-200">
-            Supabase belum dikonfigurasi. Isi VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY di Cloudflare Build Variables lalu redeploy.
+        <p className="mt-1 text-xs text-zinc-400">
+          Sinkronisasi bookmark, riwayat halaman, dan peringkat baca antarperangkat.
+        </p>
+
+        <form onSubmit={handleSubmit} className="mt-4 space-y-3">
+          {mode === 'register' && (
+            <div>
+              <label className="block font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+                Username
+              </label>
+              <input
+                type="text"
+                required
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="adam"
+                className="mt-1 h-9 w-full rounded-md border border-zinc-800 bg-zinc-950 px-3 text-xs text-zinc-100 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none"
+              />
+            </div>
+          )}
+
+          <div>
+            <label className="block font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+              Email
+            </label>
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="reader@adamsnyder.my.id"
+              className="mt-1 h-9 w-full rounded-md border border-zinc-800 bg-zinc-950 px-3 text-xs text-zinc-100 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none"
+            />
           </div>
-        ) : (
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {mode === 'register' && (
-              <div>
-                <label className="block font-sans text-xs font-medium text-white/80 mb-1.5">
-                  Username
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value.toLowerCase())}
-                  placeholder="adam"
-                  pattern="[a-z0-9_]{3,20}"
-                  className="w-full bg-[#09090B] rounded-xl px-3.5 py-2.5 font-mono text-sm text-white focus:outline-none focus:ring-1 focus:ring-white/30"
-                />
-                <span className="font-sans text-[11px] text-[#6E6E78] mt-1 block">
-                  3–20 karakter: huruf kecil, angka, atau underscore.
-                </span>
-              </div>
-            )}
 
-            <div>
-              <label className="block font-sans text-xs font-medium text-white/80 mb-1.5">
-                Email
-              </label>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="nama@domain.com"
-                className="w-full bg-[#09090B] rounded-xl px-3.5 py-2.5 font-sans text-sm text-white focus:outline-none focus:ring-1 focus:ring-white/30"
-              />
-            </div>
+          <div>
+            <label className="block font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+              Password
+            </label>
+            <input
+              type="password"
+              required
+              minLength={6}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••••"
+              className="mt-1 h-9 w-full rounded-md border border-zinc-800 bg-zinc-950 px-3 text-xs text-zinc-100 placeholder-zinc-600 focus:border-zinc-600 focus:outline-none"
+            />
+          </div>
 
-            <div>
-              <label className="block font-sans text-xs font-medium text-white/80 mb-1.5">
-                Password
-              </label>
-              <input
-                type="password"
-                required
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Minimal 6 karakter"
-                className="w-full bg-[#09090B] rounded-xl px-3.5 py-2.5 font-sans text-sm text-white focus:outline-none focus:ring-1 focus:ring-white/30"
-              />
-            </div>
+          {error && (
+            <p className="rounded border border-red-900/60 bg-red-950/30 px-2.5 py-2 text-xs text-red-400">
+              {error}
+            </p>
+          )}
 
-            {errorMsg && (
-              <div className="p-3 rounded-xl bg-red-500/10 font-sans text-xs text-red-200">
-                {errorMsg}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full py-2.5 rounded-xl bg-white text-[#09090B] hover:bg-white/90 font-sans text-xs font-semibold transition-colors disabled:opacity-50"
-            >
-              {submitting
-                ? 'Memproses...'
-                : mode === 'login'
-                ? 'Sign In'
-                : 'Daftar Sekarang'}
-            </button>
-          </form>
-        )}
-
-        <div className="mt-5 pt-4 border-t border-white/[0.06] flex items-center justify-between font-sans text-xs">
-          <span className="text-[#8E8E98]">
-            {mode === 'login' ? 'Belum punya akun?' : 'Sudah punya akun?'}
-          </span>
           <button
-            type="button"
-            onClick={() => {
-              setMode(mode === 'login' ? 'register' : 'login');
-              setErrorMsg('');
-            }}
-            className="text-white font-semibold hover:underline underline-offset-4"
+            type="submit"
+            disabled={loading}
+            className="flex h-9 w-full items-center justify-center gap-2 rounded-md bg-zinc-100 text-xs font-medium text-zinc-950 transition-colors hover:bg-white disabled:opacity-50"
           >
-            {mode === 'login' ? 'Daftar gratis' : 'Login di sini'}
+            {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            <span>{mode === 'login' ? 'Sign In' : 'Register'}</span>
           </button>
+        </form>
+
+        <div className="mt-4 border-t border-zinc-800/80 pt-3 text-center text-xs text-zinc-500">
+          {mode === 'login' ? (
+            <>
+              Belum punya akun?{' '}
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('register');
+                  setError('');
+                }}
+                className="font-medium text-zinc-200 hover:underline"
+              >
+                Daftar
+              </button>
+            </>
+          ) : (
+            <>
+              Sudah punya akun?{' '}
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('login');
+                  setError('');
+                }}
+                className="font-medium text-zinc-200 hover:underline"
+              >
+                Masuk
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>

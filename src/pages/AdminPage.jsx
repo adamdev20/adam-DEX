@@ -1,581 +1,369 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import AvatarBox from '../components/AvatarBox';
-import RoleBadge from '../components/RoleBadge';
+import { useEffect, useState } from 'react';
+import { Check, Loader2, Plus, Search, Shield, Trash2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { useLibrary } from '../context/LibraryContext';
-import { cleanSlug, proxyImageUrl } from '../lib/mangaApi';
 import { supabase } from '../lib/supabase';
+import { searchManga } from '../lib/mangaApi';
 
-export default function AdminPage({ onNavigate }) {
-  const { user, profile, isSuperAdmin, isStaff, loadingAuth } = useAuth();
-  const { announcement, featuredManga, saveAnnouncement, unpinFeaturedManga } =
-    useLibrary();
+export function AdminPage({ broadcast, onBroadcastUpdated }) {
+  const { isAdmin } = useAuth();
+  const [tab, setTab] = useState('broadcast');
 
-  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'comments' | 'users'
-  const [annText, setAnnText] = useState('');
-  const [annActive, setAnnActive] = useState(false);
-  const [savingAnn, setSavingAnn] = useState(false);
+  // Broadcast form state
+  const [active, setActive] = useState(Boolean(broadcast?.broadcast_active));
+  const [tag, setTag] = useState(broadcast?.broadcast_tag || 'SYSTEM');
+  const [message, setMessage] = useState(broadcast?.broadcast_message || '');
+  const [savingBroadcast, setSavingBroadcast] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
 
+  // Featured manga state
+  const [featured, setFeatured] = useState([]);
+  const [searchQ, setSearchQ] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
+  const [pickNote, setPickNote] = useState('');
+
+  // Profiles moderation state
   const [users, setUsers] = useState([]);
-  const [userSearch, setUserSearch] = useState('');
-  const [loadingUsers, setLoadingUsers] = useState(true);
-
-  const [recentComments, setRecentComments] = useState([]);
-  const [loadingComments, setLoadingComments] = useState(true);
-
-  const [feedback, setFeedback] = useState({ type: '', text: '' });
 
   useEffect(() => {
-    setAnnText(announcement?.announcement_text || '');
-    setAnnActive(Boolean(announcement?.announcement_active));
-  }, [announcement]);
-
-  const loadConsoleData = useCallback(async () => {
-    if (!supabase || !isStaff) return;
-    setLoadingUsers(true);
-    setLoadingComments(true);
-
-    const [usersRes, commentsRes] = await Promise.all([
-      supabase
-        .from('profiles')
-        .select('id, username, avatar_url, role, chapters_read_count')
-        .order('chapters_read_count', { ascending: false })
-        .limit(150),
-      supabase
-        .from('manga_comments')
-        .select('id, manga_slug, manga_title, content, created_at, profiles(username, role)')
-        .order('created_at', { ascending: false })
-        .limit(50),
-    ]);
-
-    if (!usersRes.error && Array.isArray(usersRes.data)) {
-      const sorted = [...usersRes.data].sort((a, b) => {
-        const weight = { super_admin: 0, admin: 1, user: 2 };
-        const diff = (weight[a.role] ?? 2) - (weight[b.role] ?? 2);
-        if (diff !== 0) return diff;
-        return (b.chapters_read_count || 0) - (a.chapters_read_count || 0);
-      });
-      setUsers(sorted);
+    if (broadcast) {
+      setActive(Boolean(broadcast.broadcast_active));
+      setTag(broadcast.broadcast_tag || 'SYSTEM');
+      setMessage(broadcast.broadcast_message || '');
     }
-    setLoadingUsers(false);
-
-    if (!commentsRes.error && Array.isArray(commentsRes.data)) {
-      setRecentComments(commentsRes.data);
-    }
-    setLoadingComments(false);
-  }, [isStaff]);
+  }, [broadcast]);
 
   useEffect(() => {
-    if (isStaff) {
-      loadConsoleData();
-    }
-  }, [isStaff, loadConsoleData]);
+    if (!isAdmin || !supabase) return;
+    supabase
+      .from('featured_manga')
+      .select('*')
+      .order('sort_order', { ascending: true })
+      .then(({ data }) => data && setFeatured(data));
 
-  if (loadingAuth) {
+    supabase
+      .from('profiles')
+      .select('id, username, role, chapters_read, pages_read')
+      .order('chapters_read', { ascending: false })
+      .limit(30)
+      .then(({ data }) => data && setUsers(data));
+  }, [isAdmin]);
+
+  if (!isAdmin) {
     return (
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-10 font-sans text-xs text-[#8E8E98]">
-        Memeriksa otorisasi...
+      <div className="rounded-md border border-zinc-800 bg-[#111113] p-8 text-center text-xs text-zinc-400">
+        Akses ditolak. Halaman ini khusus untuk role Admin / Super Admin.
       </div>
     );
   }
 
-  if (!user || !isStaff) {
-    return (
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-12">
-        <div className="rounded-2xl bg-red-500/10 p-8 text-center space-y-3">
-          <h1 className="font-sans text-lg font-bold text-white">
-            403 — Khusus Pengelola adamDEX
-          </h1>
-          <p className="font-sans text-xs text-red-200/90">
-            Halaman ini hanya dapat diakses oleh Super Admin atau Admin.
-          </p>
-          <button
-            type="button"
-            onClick={() => onNavigate('/')}
-            className="px-4 py-2 rounded-xl bg-white text-[#09090B] font-sans text-xs font-semibold"
-          >
-            Kembali ke Beranda
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  const handleSaveAnnouncement = async (e) => {
+  const handleSaveBroadcast = async (e) => {
     e.preventDefault();
-    setFeedback({ type: '', text: '' });
-    setSavingAnn(true);
-    try {
-      await saveAnnouncement({ text: annText, active: annActive });
-      setFeedback({
-        type: 'ok',
-        text: 'Banner pengumuman global berhasil diperbarui.',
-      });
-    } catch (err) {
-      setFeedback({ type: 'err', text: err.message });
-    } finally {
-      setSavingAnn(false);
+    if (!supabase) return;
+    setSavingBroadcast(true);
+    setSavedNotice(false);
+
+    const payload = {
+      id: 1,
+      broadcast_active: active,
+      broadcast_tag: tag.trim().toUpperCase() || 'SYSTEM',
+      broadcast_message: message.trim(),
+      broadcast_updated_at: new Date().toISOString(),
+    };
+
+    const { data } = await supabase
+      .from('site_settings')
+      .upsert(payload)
+      .select()
+      .single();
+
+    if (data && onBroadcastUpdated) {
+      onBroadcastUpdated(data);
     }
+    setSavingBroadcast(false);
+    setSavedNotice(true);
+    setTimeout(() => setSavedNotice(false), 2000);
   };
 
-  // SUPER ADMIN ONLY: Angkat atau cabut admin
-  const handleToggleAdminRole = async (targetUser) => {
-    if (!isSuperAdmin) return;
-    if (targetUser.role === 'super_admin' || targetUser.username === 'adam') return;
-    setFeedback({ type: '', text: '' });
-
-    const nextRole = targetUser.role === 'admin' ? 'user' : 'admin';
-    const { error } = await supabase.rpc('super_admin_set_role', {
-      p_target_user_id: targetUser.id,
-      p_new_role: nextRole,
-    });
-
-    if (error) {
-      setFeedback({ type: 'err', text: error.message });
-      return;
-    }
-
-    setFeedback({
-      type: 'ok',
-      text:
-        nextRole === 'admin'
-          ? `@${targetUser.username} berhasil diangkat menjadi ADMIN.`
-          : `Status ADMIN @${targetUser.username} telah dicabut.`,
-    });
-    await loadConsoleData();
+  const handleSearchFeatured = async (e) => {
+    e.preventDefault();
+    if (!searchQ.trim()) return;
+    const res = await searchManga(searchQ, 6);
+    setSearchResults(res);
   };
 
-  // SUPER ADMIN ONLY: Reset skor user terindikasi cheater ke 0
-  const handleResetUserScore = async (targetUser) => {
-    if (!isSuperAdmin || targetUser.role === 'super_admin') return;
-    setFeedback({ type: '', text: '' });
-
-    const { error } = await supabase.rpc('super_admin_reset_chapters', {
-      p_target_user_id: targetUser.id,
-    });
-
-    if (error) {
-      setFeedback({ type: 'err', text: error.message });
-      return;
-    }
-
-    setFeedback({
-      type: 'ok',
-      text: `Skor chapter @${targetUser.username} di-reset ke 0.`,
-    });
-    await loadConsoleData();
-  };
-
-  // STAFF: Hapus akun spam (database mengunci @adam agar tidak pernah bisa dihapus)
-  const handleRemoveUser = async (targetUser) => {
-    if (targetUser.role === 'super_admin' || targetUser.username === 'adam') return;
-    setFeedback({ type: '', text: '' });
-
-    const { error } = await supabase.rpc('staff_remove_profile', {
-      p_target_user_id: targetUser.id,
-    });
-
-    if (error) {
-      setFeedback({ type: 'err', text: error.message });
-      return;
-    }
-
-    setFeedback({
-      type: 'ok',
-      text: `Akun @${targetUser.username} dihapus.`,
-    });
-    await loadConsoleData();
-  };
-
-  const handleDeleteComment = async (commentId) => {
-    const { error } = await supabase
-      .from('manga_comments')
-      .delete()
-      .eq('id', commentId);
-
-    if (!error) {
-      setRecentComments((prev) => prev.filter((c) => c.id !== commentId));
-      setFeedback({ type: 'ok', text: 'Komentar dihapus.' });
-    }
-  };
-
-  const totalChaptersPlatform = users.reduce(
-    (sum, u) => sum + (u.chapters_read_count || 0),
-    0
-  );
-
-  const filteredUsers = userSearch.trim()
-    ? users.filter((u) =>
-        u.username.toLowerCase().includes(userSearch.trim().toLowerCase())
+  const addFeatured = async (manga) => {
+    if (!supabase) return;
+    const { data } = await supabase
+      .from('featured_manga')
+      .upsert(
+        {
+          manga_id: manga.id,
+          title: manga.title,
+          cover_url: manga.coverUrl,
+          note: pickNote.trim() || 'Pilihan editor adamDEX.',
+          sort_order: featured.length,
+        },
+        { onConflict: 'manga_id' }
       )
-    : users;
+      .select()
+      .single();
+
+    if (data) {
+      setFeatured((prev) => [...prev.filter((f) => f.manga_id !== manga.id), data]);
+      setPickNote('');
+      setSearchResults([]);
+      setSearchQ('');
+    }
+  };
+
+  const removeFeatured = async (id) => {
+    if (!supabase) return;
+    await supabase.from('featured_manga').delete().eq('id', id);
+    setFeatured((prev) => prev.filter((f) => f.id !== id));
+  };
+
+  const resetUserScore = async (userId) => {
+    if (!supabase) return;
+    await supabase
+      .from('profiles')
+      .update({ chapters_read: 0, pages_read: 0 })
+      .eq('id', userId);
+    setUsers((prev) =>
+      prev.map((u) => (u.id === userId ? { ...u, chapters_read: 0, pages_read: 0 } : u))
+    );
+  };
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/[0.06]">
-        <div className="flex items-center gap-2.5">
-          <h1 className="font-sans text-2xl sm:text-3xl font-bold tracking-tight text-white">
-            Console
+    <div className="mx-auto max-w-3xl space-y-6">
+      <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+        <div className="flex items-center gap-2">
+          <Shield className="h-4 w-4 text-zinc-300" strokeWidth={1.75} />
+          <h1 className="font-mono text-xs font-semibold uppercase tracking-wider text-zinc-100">
+            Admin Console
           </h1>
-          <RoleBadge role={profile?.role} />
         </div>
-        <span className="font-mono text-xs text-[#7E7E8A]">
-          @{profile?.username}
-        </span>
+
+        <div className="flex gap-1">
+          {[
+            { id: 'broadcast', label: 'Broadcast' },
+            { id: 'featured', label: 'Featured' },
+            { id: 'moderation', label: 'Scores' },
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+                tab === t.id
+                  ? 'bg-zinc-900 text-zinc-100'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
       </div>
 
-      {feedback.text && (
-        <div
-          className={`p-3.5 rounded-xl font-sans text-xs ${
-            feedback.type === 'err'
-              ? 'bg-red-500/10 text-red-200'
-              : 'bg-emerald-500/10 text-emerald-200'
-          }`}
+      {/* TAB 1: GLOBAL BROADCAST */}
+      {tab === 'broadcast' && (
+        <form
+          onSubmit={handleSaveBroadcast}
+          className="space-y-4 rounded-md border border-zinc-800 bg-[#111113] p-4"
         >
-          {feedback.text}
-        </div>
-      )}
-
-      {/* Navigation Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-        <button
-          type="button"
-          onClick={() => setActiveTab('overview')}
-          className={`px-3.5 py-1.5 rounded-lg font-sans text-xs font-medium shrink-0 transition-colors ${
-            activeTab === 'overview'
-              ? 'bg-white text-[#09090B] font-semibold'
-              : 'bg-[#111114] text-[#8E8E98] hover:text-white'
-          }`}
-        >
-          Overview & Kurasi
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('users')}
-          className={`px-3.5 py-1.5 rounded-lg font-sans text-xs font-medium shrink-0 transition-colors ${
-            activeTab === 'users'
-              ? 'bg-white text-[#09090B] font-semibold'
-              : 'bg-[#111114] text-[#8E8E98] hover:text-white'
-          }`}
-        >
-          {isSuperAdmin ? `Kelola Admin & User (${users.length})` : `Daftar User (${users.length})`}
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('comments')}
-          className={`px-3.5 py-1.5 rounded-lg font-sans text-xs font-medium shrink-0 transition-colors ${
-            activeTab === 'comments'
-              ? 'bg-white text-[#09090B] font-semibold'
-              : 'bg-[#111114] text-[#8E8E98] hover:text-white'
-          }`}
-        >
-          Moderasi Komentar ({recentComments.length})
-        </button>
-      </div>
-
-      {activeTab === 'overview' && (
-        <div className="space-y-6">
-          {/* Platform Stats */}
-          <div className="grid grid-cols-3 gap-3 sm:gap-4 font-mono">
-            <div className="rounded-2xl bg-[#111114] p-4 sm:p-5">
-              <div className="text-xl sm:text-2xl font-bold text-white">
-                {users.length}
-              </div>
-              <div className="font-sans text-xs text-[#7E7E8A] mt-1">
-                Total Akun
-              </div>
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-xs font-medium text-zinc-100">Global Announcement Bar</p>
+              <p className="text-[11px] text-zinc-500">
+                Tampil di bagian paling atas seluruh halaman secara real-time.
+              </p>
             </div>
-            <div className="rounded-2xl bg-[#111114] p-4 sm:p-5">
-              <div className="text-xl sm:text-2xl font-bold text-white">
-                {totalChaptersPlatform}
-              </div>
-              <div className="font-sans text-xs text-[#7E7E8A] mt-1">
-                Total Chapters
-              </div>
+            <button
+              type="button"
+              onClick={() => setActive((p) => !p)}
+              className={`rounded-md border px-3 py-1 font-mono text-[10px] uppercase ${
+                active
+                  ? 'border-zinc-500 bg-zinc-100 font-semibold text-zinc-950'
+                  : 'border-zinc-800 bg-zinc-950 text-zinc-400'
+              }`}
+            >
+              {active ? 'Active' : 'Off'}
+            </button>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-4">
+            <div>
+              <label className="block font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+                Tag
+              </label>
+              <input
+                type="text"
+                maxLength={14}
+                value={tag}
+                onChange={(e) => setTag(e.target.value)}
+                placeholder="SYSTEM"
+                className="mt-1 h-9 w-full rounded-md border border-zinc-800 bg-zinc-950 px-3 font-mono text-xs uppercase text-zinc-100 focus:border-zinc-600 focus:outline-none"
+              />
             </div>
-            <div className="rounded-2xl bg-[#111114] p-4 sm:p-5">
-              <div className="text-xl sm:text-2xl font-bold text-white">
-                {featuredManga.length}
-              </div>
-              <div className="font-sans text-xs text-[#7E7E8A] mt-1">
-                Editor Picks
-              </div>
+
+            <div className="sm:col-span-3">
+              <label className="block font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+                Pesan Pengumuman
+              </label>
+              <input
+                type="text"
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+                placeholder="Maintenance server selesai, semua chapter kembali normal."
+                className="mt-1 h-9 w-full rounded-md border border-zinc-800 bg-zinc-950 px-3 text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
+              />
             </div>
           </div>
 
-          {/* 1. Broadcast Pengumuman Global */}
-          <section className="rounded-2xl bg-[#111114] p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="font-sans text-xs font-semibold uppercase tracking-wider text-white">
-                Banner Pengumuman Global
-              </h2>
-              <label className="inline-flex items-center gap-2 cursor-pointer font-sans text-xs text-white/90">
-                <input
-                  type="checkbox"
-                  checked={annActive}
-                  onChange={(e) => setAnnActive(e.target.checked)}
-                  className="rounded accent-white"
-                />
-                <span>Aktifkan Banner</span>
-              </label>
+          {/* Live Editorial Preview */}
+          <div className="space-y-1.5">
+            <span className="block font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+              Live Preview
+            </span>
+            <div className="flex items-center gap-2.5 rounded border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs">
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-100" />
+              <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] uppercase text-zinc-400">
+                {tag || 'SYSTEM'}
+              </span>
+              <span className="truncate text-zinc-200">
+                {message || 'Isi pengumuman akan muncul di sini...'}
+              </span>
             </div>
+          </div>
 
-            <form onSubmit={handleSaveAnnouncement} className="flex flex-col sm:flex-row gap-3">
+          <div className="flex items-center justify-end gap-3">
+            {savedNotice && (
+              <span className="inline-flex items-center gap-1 text-xs text-zinc-300">
+                <Check className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>Tersimpan</span>
+              </span>
+            )}
+            <button
+              type="submit"
+              disabled={savingBroadcast}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-zinc-100 px-4 text-xs font-medium text-zinc-950 hover:bg-white"
+            >
+              {savingBroadcast && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              <span>Simpan Broadcast</span>
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* TAB 2: FEATURED MANGA */}
+      {tab === 'featured' && (
+        <div className="space-y-4">
+          <form
+            onSubmit={handleSearchFeatured}
+            className="space-y-3 rounded-md border border-zinc-800 bg-[#111113] p-4"
+          >
+            <p className="text-xs font-medium text-zinc-100">Tambah Pilihan Editor</p>
+            <div className="flex flex-col gap-2 sm:flex-row">
               <input
                 type="text"
-                value={annText}
-                onChange={(e) => setAnnText(e.target.value)}
-                placeholder="Contoh: Selamat datang di adamDEX v2.0 — Bebas iklan & support mode Manga RTL!"
-                className="flex-1 bg-[#09090B] rounded-xl px-3.5 py-2.5 font-sans text-xs sm:text-sm text-white focus:outline-none"
+                value={searchQ}
+                onChange={(e) => setSearchQ(e.target.value)}
+                placeholder="Cari judul manga..."
+                className="h-9 flex-1 rounded-md border border-zinc-800 bg-zinc-950 px-3 text-xs text-zinc-100 focus:outline-none"
+              />
+              <input
+                type="text"
+                value={pickNote}
+                onChange={(e) => setPickNote(e.target.value)}
+                placeholder="Catatan singkat editor..."
+                className="h-9 flex-1 rounded-md border border-zinc-800 bg-zinc-950 px-3 text-xs text-zinc-100 focus:outline-none"
               />
               <button
                 type="submit"
-                disabled={savingAnn}
-                className="px-5 py-2.5 rounded-xl bg-white text-[#09090B] hover:bg-white/90 font-sans text-xs font-semibold shrink-0"
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md bg-zinc-100 px-3.5 text-xs font-medium text-zinc-950"
               >
-                {savingAnn ? 'Menyimpan...' : 'Simpan Banner'}
+                <Search className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>Cari</span>
               </button>
-            </form>
-          </section>
-
-          {/* 2. Kelola Pilihan Editor */}
-          <section className="rounded-2xl bg-[#111114] p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-sans text-xs font-semibold uppercase tracking-wider text-white">
-                Pilihan Editor ({featuredManga.length})
-              </h2>
-              <span className="font-sans text-xs text-[#7E7E8A]">
-                Buka halaman detail komik lalu klik "☆ Pin Pick"
-              </span>
             </div>
 
-            {featuredManga.length === 0 ? (
-              <div className="font-sans text-xs text-[#6E6E78] py-2">
-                Belum ada komik yang di-pin ke beranda.
-              </div>
-            ) : (
-              <div className="divide-y divide-white/[0.05] rounded-xl overflow-hidden bg-[#09090B]">
-                {featuredManga.map((item) => {
-                  const slug = cleanSlug(item.manga_slug);
-                  return (
-                    <div
-                      key={slug}
-                      className="p-3 flex items-center justify-between gap-3"
+            {searchResults.length > 0 && (
+              <div className="divide-y divide-zinc-800 rounded border border-zinc-800 bg-zinc-950">
+                {searchResults.map((m) => (
+                  <div
+                    key={m.id}
+                    className="flex items-center justify-between gap-3 px-3 py-2"
+                  >
+                    <span className="truncate text-xs text-zinc-200">{m.title}</span>
+                    <button
+                      type="button"
+                      onClick={() => addFeatured(m)}
+                      className="inline-flex shrink-0 items-center gap-1 rounded bg-zinc-800 px-2.5 py-1 text-[11px] text-zinc-100 hover:bg-zinc-700"
                     >
-                      <div className="flex items-center gap-3 min-w-0">
-                        {item.manga_thumb && (
-                          <img
-                            src={proxyImageUrl(item.manga_thumb)}
-                            alt={item.manga_title}
-                            className="w-9 h-12 rounded object-cover shrink-0"
-                          />
-                        )}
-                        <div className="min-w-0">
-                          <a
-                            href={`/manga/${encodeURIComponent(slug)}`}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              onNavigate(`/manga/${encodeURIComponent(slug)}`);
-                            }}
-                            className="font-sans text-xs sm:text-sm font-semibold text-white truncate block hover:underline"
-                          >
-                            {item.manga_title}
-                          </a>
-                          <span className="font-mono text-[11px] text-[#7E7E8A]">
-                            {item.manga_type}
-                          </span>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => unpinFeaturedManga(slug)}
-                        className="px-3 py-1.5 rounded-lg bg-[#111114] hover:text-red-300 font-sans text-xs text-[#8E8E98] shrink-0"
-                      >
-                        Unpin
-                      </button>
-                    </div>
-                  );
-                })}
+                      <Plus className="h-3 w-3" strokeWidth={1.75} />
+                      <span>Tambah</span>
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
-          </section>
+          </form>
+
+          <div className="divide-y divide-zinc-800 rounded-md border border-zinc-800 bg-[#111113]">
+            {featured.length === 0 ? (
+              <p className="p-6 text-center text-xs text-zinc-500">
+                Belum ada manga pilihan editor.
+              </p>
+            ) : (
+              featured.map((f) => (
+                <div
+                  key={f.id}
+                  className="flex items-center justify-between gap-3 p-3"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-medium text-zinc-100">
+                      {f.title}
+                    </p>
+                    <p className="truncate text-[11px] text-zinc-500">{f.note}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => removeFeatured(f.id)}
+                    className="rounded p-1.5 text-zinc-500 hover:bg-zinc-900 hover:text-red-400"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
         </div>
       )}
 
-      {activeTab === 'users' && (
-        <section className="rounded-2xl bg-[#111114] overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="font-sans text-xs font-semibold uppercase tracking-wider text-white">
-                {isSuperAdmin
-                  ? 'Otoritas Super Admin: Angkat / Cabut Admin'
-                  : 'Daftar Pengguna Terdaftar'}
-              </h2>
-              <p className="font-sans text-[11px] text-[#7E7E8A] mt-0.5">
-                {isSuperAdmin
-                  ? 'Hanya @adam yang dapat mengangkat admin baru atau mencabutnya. Akun admin otomatis dipisahkan ke tab Admin & Staff di Leaderboard.'
-                  : 'Admin hanya dapat menghapus akun spam user biasa dan tidak memiliki akses mengubah skor.'}
-              </p>
+      {/* TAB 3: SCORE MODERATION */}
+      {tab === 'moderation' && (
+        <div className="divide-y divide-zinc-800 rounded-md border border-zinc-800 bg-[#111113]">
+          {users.map((u) => (
+            <div
+              key={u.id}
+              className="flex items-center justify-between gap-3 px-4 py-3 text-xs"
+            >
+              <div>
+                <span className="font-medium text-zinc-100">@{u.username}</span>
+                <span className="ml-2 font-mono text-[11px] text-zinc-500">
+                  {u.chapters_read} ch · {u.pages_read} hal
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => resetUserScore(u.id)}
+                className="rounded border border-zinc-800 bg-zinc-950 px-2.5 py-1 font-mono text-[10px] uppercase text-zinc-400 hover:border-zinc-700 hover:text-zinc-100"
+              >
+                Reset
+              </button>
             </div>
-
-            <input
-              type="text"
-              value={userSearch}
-              onChange={(e) => setUserSearch(e.target.value)}
-              placeholder="Cari @username..."
-              className="bg-[#09090B] rounded-xl px-3.5 py-2 font-mono text-xs text-white placeholder:text-[#6E6E78] focus:outline-none sm:w-48"
-            />
-          </div>
-
-          {loadingUsers ? (
-            <div className="p-6 font-sans text-xs text-[#8E8E98]">
-              Memuat daftar pengguna...
-            </div>
-          ) : (
-            <div className="divide-y divide-white/[0.05]">
-              {filteredUsers.map((u) => {
-                const isRoot = u.role === 'super_admin' || u.username === 'adam';
-                const canDeleteUser =
-                  !isRoot && (isSuperAdmin || u.role === 'user');
-
-                return (
-                  <div
-                    key={u.id}
-                    className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <AvatarBox
-                        username={u.username}
-                        avatarUrl={u.avatar_url}
-                        sizeClass="w-8 h-8 text-xs"
-                      />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-xs sm:text-sm font-medium text-white truncate">
-                            @{u.username}
-                          </span>
-                          <RoleBadge role={u.role} compact />
-                        </div>
-                        <div className="font-mono text-[11px] text-[#7E7E8A]">
-                          {u.chapters_read_count || 0} chapters dibaca
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {isRoot ? (
-                        <span className="font-mono text-[10px] text-[#6E6E78] px-2.5 py-1 rounded-lg bg-[#09090B]">
-                          IMMUTABLE ROOT
-                        </span>
-                      ) : (
-                        <>
-                          {isSuperAdmin && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => handleToggleAdminRole(u)}
-                                className={`px-3 py-1.5 rounded-lg font-sans text-xs font-semibold transition-colors ${
-                                  u.role === 'admin'
-                                    ? 'bg-white/15 text-white hover:bg-white/25'
-                                    : 'bg-white text-[#09090B] hover:bg-white/90'
-                                }`}
-                              >
-                                {u.role === 'admin'
-                                  ? 'Cabut Admin'
-                                  : 'Jadikan Admin'}
-                              </button>
-
-                              {u.chapters_read_count > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleResetUserScore(u)}
-                                  title="Reset skor ke 0 jika terindikasi cheat"
-                                  className="px-2.5 py-1.5 rounded-lg bg-[#09090B] hover:text-amber-300 font-mono text-[11px] text-[#8E8E98]"
-                                >
-                                  Reset 0
-                                </button>
-                              )}
-                            </>
-                          )}
-
-                          {canDeleteUser && (
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveUser(u)}
-                              className="px-2.5 py-1.5 rounded-lg bg-[#09090B] hover:text-red-300 font-sans text-xs text-[#8E8E98]"
-                            >
-                              Hapus
-                            </button>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      )}
-
-      {activeTab === 'comments' && (
-        <section className="rounded-2xl bg-[#111114] overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-white/[0.06]">
-            <h2 className="font-sans text-xs font-semibold uppercase tracking-wider text-white">
-              Komentar Terbaru Lintas Judul
-            </h2>
-          </div>
-
-          {loadingComments ? (
-            <div className="p-6 font-sans text-xs text-[#8E8E98]">
-              Memuat komentar...
-            </div>
-          ) : recentComments.length === 0 ? (
-            <div className="p-8 text-center font-sans text-xs text-[#6E6E78]">
-              Belum ada komentar masuk.
-            </div>
-          ) : (
-            <div className="divide-y divide-white/[0.05]">
-              {recentComments.map((c) => (
-                <div
-                  key={c.id}
-                  className="p-4 flex items-start justify-between gap-3"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-semibold text-white">
-                        @{c.profiles?.username || 'reader'}
-                      </span>
-                      <RoleBadge role={c.profiles?.role} compact />
-                      <a
-                        href={`/manga/${encodeURIComponent(cleanSlug(c.manga_slug))}`}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          onNavigate(`/manga/${encodeURIComponent(cleanSlug(c.manga_slug))}`);
-                        }}
-                        className="font-sans text-[11px] text-[#8E8E98] hover:text-white underline truncate max-w-[200px]"
-                      >
-                        {c.manga_title || c.manga_slug}
-                      </a>
-                    </div>
-                    <p className="font-sans text-xs text-white/85 break-words">
-                      {c.content}
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteComment(c.id)}
-                    className="px-2.5 py-1 rounded-lg bg-[#09090B] hover:text-red-300 font-sans text-xs text-[#8E8E98] shrink-0"
-                  >
-                    Hapus
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+          ))}
+        </div>
       )}
     </div>
   );
